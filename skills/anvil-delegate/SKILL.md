@@ -1,28 +1,63 @@
 ---
 name: anvil-delegate
 description: >-
-  Delegates bulk file/repo scanning, remote SSH host inspection, boilerplate/test/doc
-  drafting, and cross-project comparisons to AnvilMCP (self-hosted OpenRouter subagent
-  backend) using the Architect -> Worker -> Checker workflow to save frontier AI credits.
+  Partner skill for AnvilMCP (self-hosted OpenRouter subagent MCP). Teaches primary
+  coding agents when to delegate, how to write 1-shot worker specs, how to audit diffs
+  and lint output as Checker, and enforces an Ask-First Approval Gate to save credits.
 ---
 
-# AnvilMCP Delegation (`anvil-mcp`)
+# AnvilMCP Partner Delegation (`anvil-mcp`)
 
-Use `anvil-mcp` tools when a task involves **reading many files**, **comparing multiple/inter-project codebases**, **scanning allowlisted SSH/Tailscale hosts**, or **writing boilerplate, unit tests, docs, or mechanical refactors**.
+Offload bulk reading, cross-project comparison, and boilerplate/test/doc drafting to **AnvilMCP** (`scout`, `coder`, `writer`) while keeping the primary frontier agent focused on **architecture, precision specs, and diff verification**.
 
-## Mandatory Approval Gate (Ask First — Never Auto-Invoke)
-- **Do NOT automatically invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, or `worker_ask` on your own.
-- Whenever offloading to AnvilMCP would help, **ask the user first** in 1–2 concise sentences specifying:
-  1. What you want to delegate (scope / `project_id` / target), and
-  2. Which tier (`scout` / `coder` / `writer`) you plan to use.
-- Only call the worker tools after the user confirms (or if the user explicitly asked to use AnvilMCP).
-- Read-only `worker_status` / `worker_spend` may be called directly whenever the user asks about worker health or OpenRouter spend.
+---
 
-## Core Loop: Architect → Worker → Checker
-1. **Architect (Primary Agent):** Scope the smallest relevant `project_root` + `globs` (or `target` + `remote_paths`), pass a clean `project_id`, and write an explicit specification.
-2. **Worker (AnvilMCP + OpenRouter):**
-   - `worker_scan` — Isolated single-project scan (SHA-256 cached).
-   - `worker_compare_projects` — Multi-project / inter-project comparison.
-   - `worker_draft` / `worker_batch_draft` — Diff-first staged file generation.
-   - `worker_ask` — Cheap stateless triage/summarization.
-3. **Checker (Primary Agent):** Inspect only the returned unified diff, `diff_stats`, and `lint_status` (or line-cited scan brief). Use `worker_revise(job_id, feedback)` for fixes, and `worker_apply_staged(job_id)` only after verifying the diff.
+## 1. Mandatory Ask-First Approval Gate
+- **NEVER auto-invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, or `worker_ask` without user confirmation.
+- Whenever offloading to AnvilMCP would save significant context or output tokens, **ask first in 1–2 concise sentences** stating:
+  - **Scope & `project_id`:** What files/folders/targets will be read or drafted.
+  - **Tier & Goal:** `scout` (scan/compare), `coder` (code/tests/refactors), or `writer` (docs).
+- Proceed immediately if the user confirms or already asked to use AnvilMCP.
+- Read-only `worker_status` and `worker_spend` may be called directly when the user asks about health or OpenRouter spend.
+
+---
+
+## 2. Delegation Triage Matrix
+
+| Task Type | Route | Why |
+| :--- | :--- | :--- |
+| Reading >3 unfamiliar files, repo mapping, log/config audits | **Delegate → `scout`** | Keeps raw file contents out of primary context; SHA-256 cached (`$0.00` repeats). |
+| Multi-repo or inter-project contract/drift comparison | **Delegate → `worker_compare_projects`** | Isolates per-project scopes while comparing interfaces cleanly. |
+| New modules/scripts >40 lines, unit tests, repetitive refactors | **Delegate → `coder`** (`worker_draft` / `worker_batch_draft`) | Saves frontier output tokens; produces diff-first staged files + syntax check. |
+| `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, docstrings | **Delegate → `writer`** | High-volume prose/markdown drafted cheaply for fast diff review. |
+| Surgical <15-line edits, auth/crypto/security logic, subtle race/concurrency bugs | **Do Directly** | Frontier reasoning is faster and safer than round-tripping a small edit. |
+
+---
+
+## 3. 1-Shot Worker Brief Rules
+Cheap models succeed on the first try when specs leave zero ambiguity:
+1. **Stable `project_id`:** Always pass a consistent slug (e.g., repo folder name) to keep SQLite cache, spend ledger, and `.worker_staging/<project_id>/` isolated.
+2. **Narrowest `globs`:** Pass `["src/**/*.py", "pyproject.toml"]` instead of scanning everything.
+3. **Explicit Contracts:** Name exact function/class signatures, types, error cases, and **non-goals** ("do NOT modify existing public exports").
+4. **Line-Cited Scans:** Require `path:line_number` citations and keep `max_return_chars` tight (`2000–3500`).
+5. **Template Library:** Read [references/prompt-templates.md](references/prompt-templates.md) before drafting complex scans or batch jobs.
+
+---
+
+## 4. Strict Checker & Escalation Loop
+Never blindly apply staged output. After `worker_draft` or `worker_batch_draft`:
+1. **Inspect `diff_stats`, `lint_status`, and the unified diff** against [references/checker-checklist.md](references/checker-checklist.md):
+   - Hallucinated imports, symbols, or non-existent helper methods
+   - Accidental deletion of existing logic, comments, or edge-case guards
+   - Unhandled error paths or type/interface mismatches
+   - Syntax/lint failures in `lint_status`
+2. **Revise, Don't Rewrite:** If something is off, send 2–3 surgical bullets to `worker_revise(job_id, feedback)` rather than regenerating the file in the primary agent.
+3. **Max 2 Revisions:** If a `job_id` still fails verification after **2** `worker_revise` rounds, stop delegating that file and finish it directly in the primary agent.
+4. **Safe Apply:** Call `worker_apply_staged(job_id)` only after the diff passes review. If SHA-256 drift is reported, re-draft against the updated file.
+
+---
+
+## 5. Cache & Spend Discipline
+- Keep `project_id` and `globs` consistent across turns so unchanged files hit the SQLite SHA-256 cache (`$0.00`).
+- Leave `bypass_cache=False` unless files were modified in a way not captured or you explicitly need a fresh pass.
+- Use `worker_spend(days=30, project_id="")` when asked to report OpenRouter prepaid balance, per-project costs, and cache savings.

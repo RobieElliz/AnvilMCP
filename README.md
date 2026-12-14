@@ -95,7 +95,29 @@ Add `anvil-mcp` to your client's MCP config (`~/.gemini/config/mcp_config.json`,
 
 > **Homelab + Tailscale tip:** Set `ANVIL_WORKER_URLS` to `"http://192.168.1.50:8787,http://100.64.0.10:8787"` so your laptop tries LAN first (`2.5s` connect timeout) and automatically fails over to Tailscale when you're away.
 
-*(Optional)* Copy `skills/anvil-delegate/SKILL.md` into your agent's skills directory if you want an **Ask-First Approval Gate** so your primary agent always asks before calling OpenRouter.
+---
+
+## Partner Skill Kit (`skills/anvil-delegate/`)
+
+AnvilMCP ships with a progressive-disclosure **Partner Skill** that teaches your primary coding agent how to delegate effectively, write 1-shot worker specs, audit diffs against common cheap-model pitfalls, and enforce an **Ask-First Approval Gate** (so it never spends OpenRouter credits silently).
+
+- **`SKILL.md`** — Ask-First Gate, Delegation Triage Matrix (when to delegate vs. do directly), 1-shot brief rules, and 2-round revision/escalation loop.
+- **`references/prompt-templates.md`** — Copy-ready JSON specs for `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, and `worker_revise`.
+- **`references/checker-checklist.md`** — Diff review rubric (imports, regressions, edge cases, lint, SHA-256 drift).
+
+### Install the Partner Skill
+- **Antigravity (AGY):**
+  ```bash
+  cp -r skills/anvil-delegate ~/.gemini/config/skills/
+  ```
+- **Claude Code:**
+  ```bash
+  cp -r skills/anvil-delegate ~/.claude/skills/
+  ```
+- **Cursor / Windsurf / Codex (Project-Scoped):**
+  ```bash
+  cp -r skills/anvil-delegate .agents/skills/
+  ```
 
 ---
 

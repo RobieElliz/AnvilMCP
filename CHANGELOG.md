@@ -2,6 +2,14 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.2.0] - 2026-12-14
+### Added
+- **Partner Skill Kit (`skills/anvil-delegate/`):**
+  - Expanded `SKILL.md` with a **Delegation Triage Matrix**, **1-Shot Worker Brief Rules**, **2-Round Checker & Escalation Loop**, and **Cache & Spend Discipline** alongside the **Ask-First Approval Gate**.
+  - Added `references/prompt-templates.md` with ready-to-use specs for `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, and `worker_revise`.
+  - Added `references/checker-checklist.md` for structured diff auditing before `worker_apply_staged`.
+- **Cross-Agent Skill Install Docs (`README.md`):** Added copy-paste skill installation instructions for Antigravity (AGY), Claude Code, Cursor, Windsurf, and Codex.
+
 ## [0.1.0] - 2026-12-14
 ### Added
 - **Self-Hosted FastAPI Backend (`server/`):** Dockerized OpenRouter subagent server with Bearer token auth, SQLite WAL persistence, and optional Tailscale/LAN SSH remote runner.
