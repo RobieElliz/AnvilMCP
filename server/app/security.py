@@ -40,6 +40,15 @@ SECRET_FILE_PATTERNS = [
     "*.tfstate*",
     ".npmrc",
     ".pypirc",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "uv.lock",
+    "cargo.lock",
+    "poetry.lock",
+    "*.min.js",
+    "*.min.css",
+    "*.map",
 ]
 
 BINARY_EXTENSIONS = {

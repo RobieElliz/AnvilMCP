@@ -63,10 +63,12 @@ class WorkerDB:
                     model TEXT NOT NULL,
                     prompt_tokens INTEGER NOT NULL DEFAULT 0,
                     completion_tokens INTEGER NOT NULL DEFAULT 0,
+                    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
                     total_tokens INTEGER NOT NULL DEFAULT 0,
                     cost_usd REAL NOT NULL DEFAULT 0.0,
                     cache_hit INTEGER NOT NULL DEFAULT 0,
                     saved_usd REAL NOT NULL DEFAULT 0.0,
+                    finish_reason TEXT NOT NULL DEFAULT 'stop',
                     job_id TEXT,
                     created_at TEXT NOT NULL
                 );
@@ -91,6 +93,14 @@ class WorkerDB:
                 CREATE INDEX IF NOT EXISTS idx_staged_project ON staged_jobs(project_id);
                 """
             )
+            # Safe migrations for existing databases
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(spend_ledger)").fetchall()}
+            if "reasoning_tokens" not in cols:
+                conn.execute("ALTER TABLE spend_ledger ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0")
+            if "finish_reason" not in cols:
+                conn.execute("ALTER TABLE spend_ledger ADD COLUMN finish_reason TEXT NOT NULL DEFAULT 'stop'")
+            # Auto-purge any poisoned empty scan_cache rows
+            conn.execute("DELETE FROM scan_cache WHERE TRIM(response_text) = ''")
 
     @staticmethod
     def build_scan_cache_key(
@@ -129,6 +139,8 @@ class WorkerDB:
         response_text: str,
         last_cost_usd: float,
     ) -> None:
+        if not response_text or not response_text.strip():
+            return
         now = utc_now_iso()
         with self._conn() as conn:
             conn.execute(
@@ -156,6 +168,14 @@ class WorkerDB:
                 ),
             )
 
+    def clear_scan_cache(self, project_id: str | None = None) -> int:
+        with self._conn() as conn:
+            if project_id:
+                cur = conn.execute("DELETE FROM scan_cache WHERE project_id = ?", (project_id,))
+            else:
+                cur = conn.execute("DELETE FROM scan_cache")
+            return int(cur.rowcount or 0)
+
     def record_spend(
         self,
         *,
@@ -165,10 +185,12 @@ class WorkerDB:
         model: str,
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
+        reasoning_tokens: int = 0,
         total_tokens: int = 0,
         cost_usd: float = 0.0,
         cache_hit: bool = False,
         saved_usd: float = 0.0,
+        finish_reason: str = "stop",
         job_id: str | None = None,
     ) -> None:
         with self._conn() as conn:
@@ -176,8 +198,9 @@ class WorkerDB:
                 """
                 INSERT INTO spend_ledger (
                     project_id, endpoint, tier, model, prompt_tokens, completion_tokens,
-                    total_tokens, cost_usd, cache_hit, saved_usd, job_id, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reasoning_tokens, total_tokens, cost_usd, cache_hit, saved_usd,
+                    finish_reason, job_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -186,10 +209,12 @@ class WorkerDB:
                     model,
                     int(prompt_tokens),
                     int(completion_tokens),
+                    int(reasoning_tokens),
                     int(total_tokens),
                     float(cost_usd),
                     1 if cache_hit else 0,
                     float(saved_usd),
+                    finish_reason,
                     job_id,
                     utc_now_iso(),
                 ),
@@ -215,6 +240,7 @@ class WorkerDB:
                     COALESCE(SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END), 0) AS cache_hits,
                     COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
                     COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+                    COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,
                     COALESCE(SUM(total_tokens), 0) AS total_tokens,
                     COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd,
                     COALESCE(SUM(saved_usd), 0.0) AS estimated_saved_usd
@@ -297,6 +323,7 @@ class WorkerDB:
                 "cache_hits": int(totals_row["cache_hits"]),
                 "prompt_tokens": int(totals_row["prompt_tokens"]),
                 "completion_tokens": int(totals_row["completion_tokens"]),
+                "reasoning_tokens": int(totals_row["reasoning_tokens"]),
                 "total_tokens": int(totals_row["total_tokens"]),
                 "total_cost_usd": round(float(totals_row["total_cost_usd"]), 6),
                 "estimated_saved_usd": round(float(totals_row["estimated_saved_usd"]), 6),

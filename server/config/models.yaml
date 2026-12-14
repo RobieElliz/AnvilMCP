@@ -1,13 +1,17 @@
-# Model tier routing for pve-ai-worker
+# Model tier routing for AnvilMCP
 # Hot-reloadable via POST /api/v1/reload without restarting the container.
 
 tiers:
   scout:
     primary: "qwen/qwen4-35b-a3b"
     fallback:
+      - "deepseek/deepseek-v4.1-flash"
       - "qwen/qwen3.8-flash"
     temperature: 0.1
-    max_tokens: 4096
+    max_tokens: 8192
+    reasoning:
+      effort: "low"
+      exclude: true
     description: "Fast, ultra-low-cost scanning, extraction, and inter-project comparison."
 
   coder:
@@ -15,7 +19,10 @@ tiers:
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.15
-    max_tokens: 8192
+    max_tokens: 16384
+    reasoning:
+      effort: "medium"
+      exclude: true
     description: "Code generation, boilerplate, unit tests, and mechanical refactors."
 
   writer:
@@ -23,5 +30,8 @@ tiers:
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.25
-    max_tokens: 8192
+    max_tokens: 12288
+    reasoning:
+      effort: "low"
+      exclude: true
     description: "Documentation, markdown guides, changelogs, and structured summaries."

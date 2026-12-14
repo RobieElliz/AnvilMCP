@@ -2,6 +2,14 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.3.0] - 2026-12-14
+### Fixed & Improved
+- **Reasoning Control & Token Budgets (`models.yaml`, `openrouter.py`):** Added per-tier OpenRouter `reasoning` effort caps (`scout`: `low`, `coder`: `medium`, `writer`: `low`, all `exclude: true`) and raised `max_tokens` (`scout: 8192`, `coder: 16384`, `writer: 12288`) so thinking models cannot starve visible output.
+- **Empty-Response Auto-Recovery (`openrouter.py`):** If a model returns empty or severely truncated content, AnvilMCP automatically retries with `reasoning.effort: "none"` or falls back to the tier's fallback model (`deepseek/deepseek-v4.1-flash`).
+- **Zero Cache Poisoning (`db.py`, `main.py`):** Refuses to cache empty/starved responses, auto-purges any empty `scan_cache` rows on startup, and adds `POST /api/v1/cache/clear`.
+- **Reasoning Telemetry (`db.py`, `main.py`):** Tracks `reasoning_tokens` and `finish_reason` in `spend_ledger` and exposes them in `/api/v1/scan`, `/api/v1/ask`, and `/api/v1/spend`.
+- **Smart File Budgeting (`client/`, `security.py`):** Added `exclude_globs`, default lockfile/minified ignores (`package-lock.json`, `uv.lock`, `*.min.js`, etc.), per-file head/tail truncation (`max_file_bytes=65536`), and `files_manifest` in scan responses.
+
 ## [0.2.0] - 2026-12-14
 ### Added
 - **Partner Skill Kit (`skills/anvil-delegate/`):**

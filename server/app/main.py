@@ -247,6 +247,13 @@ async def reload_config() -> dict[str, Any]:
     }
 
 
+@app.post("/api/v1/cache/clear", dependencies=[Depends(verify_bearer_token)])
+async def clear_cache(project_id: str | None = Query(default=None)) -> dict[str, Any]:
+    pid = sanitize_project_id(project_id) if project_id else None
+    deleted = db.clear_scan_cache(pid)
+    return {"cleared": True, "project_id": pid, "deleted_entries": deleted}
+
+
 @app.post("/api/v1/scan", dependencies=[Depends(verify_bearer_token)])
 async def scan_files(req: ScanRequest) -> dict[str, Any]:
     pid = sanitize_project_id(req.project_id)
@@ -355,6 +362,10 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
             "You are scanning an ISOLATED project. Return a concise, factual brief with exact "
             "path:line_number citations. Do not invent code or paths not shown."
         )
+    mode_instruction += (
+        f"\nTarget output length: under {req.max_return_chars} characters. "
+        "Be dense, structured, and cite exact path:line_number."
+    )
 
     corpus_blocks = []
     for item in sorted_items:
@@ -377,21 +388,27 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
             primary_model=primary_model,
             fallback_models=tier_cfg.get("fallback", []),
             temperature=float(tier_cfg.get("temperature", 0.1)),
-            max_tokens=int(tier_cfg.get("max_tokens", 4096)),
+            max_tokens=int(tier_cfg.get("max_tokens", 8192)),
+            reasoning=tier_cfg.get("reasoning"),
         )
     except Exception as exc:
         raise _handle_openrouter_exception(exc) from exc
 
-    db.put_scan_cache(
-        cache_key=cache_key,
-        project_id=pid,
-        scope_mode=req.mode,
-        content_hash=content_hash,
-        prompt_hash=prompt_hash,
-        model=result.model,
-        response_text=result.content,
-        last_cost_usd=result.cost_usd,
+    # Never cache empty or severely truncated responses
+    should_cache = bool(result.content.strip()) and not (
+        result.finish_reason == "length" and len(result.content.strip()) < 200
     )
+    if should_cache:
+        db.put_scan_cache(
+            cache_key=cache_key,
+            project_id=pid,
+            scope_mode=req.mode,
+            content_hash=content_hash,
+            prompt_hash=prompt_hash,
+            model=result.model,
+            response_text=result.content,
+            last_cost_usd=result.cost_usd,
+        )
     db.record_spend(
         project_id=pid,
         endpoint="/api/v1/scan",
@@ -399,24 +416,40 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
+        reasoning_tokens=result.reasoning_tokens,
         total_tokens=result.total_tokens,
         cost_usd=result.cost_usd,
         cache_hit=False,
+        finish_reason=result.finish_reason,
     )
 
     answer, truncated = _truncate(result.content, req.max_return_chars)
-    return {
+    files_manifest = [
+        {"path": item["path"], "bytes": len(item["content"].encode("utf-8", errors="ignore"))}
+        for item in sorted_items
+    ]
+    resp_payload: dict[str, Any] = {
         "project_id": pid,
         "mode": req.mode,
         "cache_hit": False,
+        "cached_for_reuse": should_cache,
         "model": result.model,
+        "finish_reason": result.finish_reason,
         "tokens": result.total_tokens,
+        "completion_tokens": result.completion_tokens,
+        "reasoning_tokens": result.reasoning_tokens,
         "cost_usd": result.cost_usd,
         "files_scanned": len(sorted_items),
+        "files_manifest": files_manifest,
         "skipped_files": skipped[:20],
         "truncated": truncated,
         "answer": answer,
     }
+    if result.finish_reason == "length":
+        resp_payload["warning"] = (
+            "Model hit max_tokens ceiling; output may be incomplete. Narrow globs or raise tier max_tokens."
+        )
+    return resp_payload
 
 
 async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
@@ -466,7 +499,8 @@ async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
             temperature=float(tier_cfg.get("temperature", 0.15)),
-            max_tokens=int(tier_cfg.get("max_tokens", 8192)),
+            max_tokens=int(tier_cfg.get("max_tokens", 16384)),
+            reasoning=tier_cfg.get("reasoning"),
         )
     except Exception as exc:
         raise _handle_openrouter_exception(exc) from exc
@@ -510,8 +544,10 @@ async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
+        reasoning_tokens=result.reasoning_tokens,
         total_tokens=result.total_tokens,
         cost_usd=result.cost_usd,
+        finish_reason=result.finish_reason,
         job_id=job_id,
     )
 
@@ -597,7 +633,8 @@ async def revise_staged(req: ReviseRequest) -> dict[str, Any]:
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
             temperature=float(tier_cfg.get("temperature", 0.15)),
-            max_tokens=int(tier_cfg.get("max_tokens", 8192)),
+            max_tokens=int(tier_cfg.get("max_tokens", 16384)),
+            reasoning=tier_cfg.get("reasoning"),
         )
     except Exception as exc:
         raise _handle_openrouter_exception(exc) from exc
@@ -634,8 +671,10 @@ async def revise_staged(req: ReviseRequest) -> dict[str, Any]:
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
+        reasoning_tokens=result.reasoning_tokens,
         total_tokens=result.total_tokens,
         cost_usd=result.cost_usd,
+        finish_reason=result.finish_reason,
         job_id=job["job_id"],
     )
 
@@ -710,7 +749,8 @@ async def ask_worker(req: AskRequest) -> dict[str, Any]:
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
             temperature=float(tier_cfg.get("temperature", 0.15)),
-            max_tokens=int(tier_cfg.get("max_tokens", 4096)),
+            max_tokens=int(tier_cfg.get("max_tokens", 8192)),
+            reasoning=tier_cfg.get("reasoning"),
         )
     except Exception as exc:
         raise _handle_openrouter_exception(exc) from exc
@@ -722,17 +762,25 @@ async def ask_worker(req: AskRequest) -> dict[str, Any]:
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
+        reasoning_tokens=result.reasoning_tokens,
         total_tokens=result.total_tokens,
         cost_usd=result.cost_usd,
+        finish_reason=result.finish_reason,
     )
 
     answer, truncated = _truncate(result.content, req.max_return_chars)
-    return {
+    ask_resp: dict[str, Any] = {
         "project_id": pid,
         "model": result.model,
+        "finish_reason": result.finish_reason,
         "tokens": result.total_tokens,
+        "completion_tokens": result.completion_tokens,
+        "reasoning_tokens": result.reasoning_tokens,
         "cost_usd": result.cost_usd,
         "skipped_files": skipped[:20],
         "truncated": truncated,
         "answer": answer,
     }
+    if result.finish_reason == "length":
+        ask_resp["warning"] = "Model hit max_tokens ceiling; output may be incomplete."
+    return ask_resp

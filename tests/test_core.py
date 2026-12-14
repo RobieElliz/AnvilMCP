@@ -5,13 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# Allow importing server/app modules without installing as a package
+# Allow importing server/app and client modules without installing as packages
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "server"))
+sys.path.insert(0, str(REPO_ROOT / "client"))
 
 from app.db import WorkerDB, sha256_text  # noqa: E402
 from app.security import is_secret_or_ignored_path, safe_join, sanitize_project_id  # noqa: E402
 from app.staging import StagingStore, compute_unified_diff, extract_file_content  # noqa: E402
+from anvil_mcp.server import _collect_local_files  # noqa: E402
 
 
 class TestSecurity(unittest.TestCase):
@@ -28,6 +30,9 @@ class TestSecurity(unittest.TestCase):
             ".git/HEAD",
             ".worker_staging/proj/job/staged.py",
             "assets/logo.png",
+            "package-lock.json",
+            "uv.lock",
+            "dist/bundle.min.js",
         ]
         for p in blocked:
             self.assertTrue(is_secret_or_ignored_path(p), f"Expected blocked: {p}")
@@ -151,6 +156,79 @@ class TestStaging(unittest.TestCase):
             self.assertTrue((job_dir / "staged.txt").exists())
             self.assertTrue((job_dir / "patch.diff").exists())
             self.assertTrue((job_dir / "meta.json").exists())
+
+
+class TestCacheHygieneAndClientCollection(unittest.TestCase):
+    def test_empty_response_rejected_and_clear_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = WorkerDB(Path(tmp) / "worker.db")
+            k = db.build_scan_cache_key("proj-x", "isolated", "h1", "p1", "qwen/qwen4-35b-a3b")
+            db.put_scan_cache(
+                cache_key=k,
+                project_id="proj-x",
+                scope_mode="isolated",
+                content_hash="h1",
+                prompt_hash="p1",
+                model="qwen/qwen4-35b-a3b",
+                response_text="   \n",
+                last_cost_usd=0.001,
+            )
+            self.assertIsNone(db.get_scan_cache(k))
+
+            db.put_scan_cache(
+                cache_key=k,
+                project_id="proj-x",
+                scope_mode="isolated",
+                content_hash="h1",
+                prompt_hash="p1",
+                model="qwen/qwen4-35b-a3b",
+                response_text="Valid summary",
+                last_cost_usd=0.001,
+            )
+            self.assertIsNotNone(db.get_scan_cache(k))
+            deleted = db.clear_scan_cache("proj-x")
+            self.assertEqual(deleted, 1)
+            self.assertIsNone(db.get_scan_cache(k))
+
+    def test_reasoning_tokens_recorded_in_spend_ledger(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = WorkerDB(Path(tmp) / "worker.db")
+            db.record_spend(
+                project_id="proj-r",
+                endpoint="/api/v1/scan",
+                tier="scout",
+                model="qwen/qwen4-35b-a3b",
+                prompt_tokens=100,
+                completion_tokens=200,
+                reasoning_tokens=50,
+                total_tokens=300,
+                cost_usd=0.0002,
+                finish_reason="stop",
+            )
+            summary = db.get_spend_summary(days=30, project_id="proj-r")
+            self.assertEqual(summary["totals"]["reasoning_tokens"], 50)
+
+    def test_client_exclude_globs_and_per_file_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("print('ok')\n", encoding="utf-8")
+            (root / "CHANGELOG.md").write_text("old changelog\n", encoding="utf-8")
+            (root / "big.txt").write_text(
+                "\n".join(f"line {i}: " + ("x" * 80) for i in range(200)),
+                encoding="utf-8",
+            )
+
+            files, skipped = _collect_local_files(
+                str(root),
+                exclude_globs=["CHANGELOG.md"],
+                max_file_bytes=2000,
+            )
+            paths = [f["path"] for f in files]
+            self.assertIn("app.py", paths)
+            self.assertNotIn("CHANGELOG.md", paths)
+            self.assertIn("CHANGELOG.md", skipped)
+            big_entry = next(f for f in files if f["path"] == "big.txt")
+            self.assertIn("truncated", big_entry["content"])
 
 
 if __name__ == "__main__":

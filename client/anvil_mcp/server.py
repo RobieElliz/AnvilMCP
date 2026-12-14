@@ -56,6 +56,15 @@ SECRET_FILE_PATTERNS = [
     "*.tfstate*",
     ".npmrc",
     ".pypirc",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "uv.lock",
+    "cargo.lock",
+    "poetry.lock",
+    "*.min.js",
+    "*.min.css",
+    "*.map",
 ]
 
 BINARY_EXTENSIONS = {
@@ -125,11 +134,52 @@ def _is_secret_or_ignored(rel_path: str) -> bool:
     return False
 
 
+def _truncate_file_content(text: str, max_file_bytes: int) -> tuple[str, bool]:
+    """Keep head (70%) + tail (25%) of oversized files so one large file doesn't blow up the prompt."""
+    encoded = text.encode("utf-8", errors="replace")
+    if max_file_bytes <= 0 or len(encoded) <= max_file_bytes:
+        return text, False
+    lines = text.splitlines()
+    if len(lines) <= 20:
+        head_bytes = int(max_file_bytes * 0.7)
+        tail_bytes = int(max_file_bytes * 0.25)
+        head = encoded[:head_bytes].decode("utf-8", errors="replace")
+        tail = encoded[-tail_bytes:].decode("utf-8", errors="replace")
+        return f"{head}\n... [truncated oversized single-line/short file] ...\n{tail}", True
+
+    avg_line = max(len(encoded) / len(lines), 1)
+    keep_head = max(int((max_file_bytes * 0.7) / avg_line), 10)
+    keep_tail = max(int((max_file_bytes * 0.25) / avg_line), 5)
+    if keep_head + keep_tail >= len(lines):
+        return text, False
+    omitted = len(lines) - keep_head - keep_tail
+    combined = (
+        "\n".join(lines[:keep_head])
+        + f"\n\n... [truncated {omitted} lines to fit per-file budget] ...\n\n"
+        + "\n".join(lines[-keep_tail:])
+    )
+    return combined, True
+
+
+def _matches_any_glob(rel_path: str, patterns: list[str] | None) -> bool:
+    if not patterns:
+        return False
+    norm = rel_path.replace("\\", "/")
+    name = Path(norm).name
+    for pat in patterns:
+        p = pat.replace("\\", "/")
+        if fnmatch.fnmatch(norm, p) or fnmatch.fnmatch(name, p):
+            return True
+    return False
+
+
 def _collect_local_files(
     root_dir: str,
     globs: list[str] | None = None,
+    exclude_globs: list[str] | None = None,
     max_bytes: int = 380_000,
     max_files: int = 80,
+    max_file_bytes: int = 65_536,
 ) -> tuple[list[dict[str, str]], list[str]]:
     base = Path(root_dir).expanduser().resolve()
     if not base.exists():
@@ -160,7 +210,7 @@ def _collect_local_files(
             rel = path.relative_to(base).as_posix()
         except ValueError:
             rel = path.name
-        if _is_secret_or_ignored(rel):
+        if _is_secret_or_ignored(rel) or _matches_any_glob(rel, exclude_globs):
             skipped.append(rel)
             continue
         try:
@@ -171,11 +221,16 @@ def _collect_local_files(
         if b"\x00" in raw[:1024]:
             skipped.append(rel)
             continue
-        if total_bytes + len(raw) > max_bytes:
+        text = raw.decode("utf-8", errors="replace")
+        text, was_trimmed = _truncate_file_content(text, max_file_bytes)
+        text_bytes = len(text.encode("utf-8", errors="replace"))
+        if total_bytes + text_bytes > max_bytes:
             skipped.append(f"{rel} (size budget)")
             continue
-        total_bytes += len(raw)
-        collected.append({"path": rel, "content": raw.decode("utf-8", errors="replace")})
+        total_bytes += text_bytes
+        collected.append({"path": rel, "content": text})
+        if was_trimmed:
+            skipped.append(f"{rel} (trimmed to {max_file_bytes}B)")
 
     return collected, skipped
 
@@ -323,10 +378,12 @@ async def worker_scan(
     project_root: str = "",
     project_id: str = "",
     globs: list[str] | None = None,
+    exclude_globs: list[str] | None = None,
     target: str = "local",
     remote_paths: list[str] | None = None,
     tier: str = "scout",
     max_return_chars: int = 3000,
+    max_file_bytes: int = 65536,
     bypass_cache: bool = False,
 ) -> str:
     """Scan local workspace files OR an allowlisted Tailscale SSH target using the cheap scout model with SHA-256 caching."""
@@ -337,7 +394,12 @@ async def worker_scan(
     if target == "local":
         if not project_root:
             raise ValueError("project_root is required when target='local'.")
-        files_payload, skipped_local = _collect_local_files(project_root, globs=globs)
+        files_payload, skipped_local = _collect_local_files(
+            project_root,
+            globs=globs,
+            exclude_globs=exclude_globs,
+            max_file_bytes=max_file_bytes,
+        )
 
     route, data = await _request(
         "POST",
@@ -380,6 +442,7 @@ async def worker_compare_projects(
             files_payload, _ = _collect_local_files(
                 root,
                 globs=item.get("globs"),
+                exclude_globs=item.get("exclude_globs"),
                 max_bytes=380_000 // max(len(projects), 1),
             )
             scopes.append({"project_id": pid, "target": "local", "files": files_payload})
