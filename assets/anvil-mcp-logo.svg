@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="AnvilMCP Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <linearGradient id="anvilTop" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="50%" stop-color="#cbd5e1" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+    <linearGradient id="anvilBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#94a3b8" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark slate badge -->
+  <rect x="8" y="8" width="184" height="184" rx="36" fill="url(#bgGrad)" stroke="#334155" stroke-width="3" />
+
+  <!-- Subtle MCP circuit accents -->
+  <g stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" opacity="0.85">
+    <line x1="36" y1="54" x2="58" y2="54" />
+    <circle cx="32" cy="54" r="4" fill="#38bdf8" />
+    <line x1="144" y1="54" x2="164" y2="54" />
+    <circle cx="168" cy="54" r="4" fill="#38bdf8" />
+    <line x1="100" y1="26" x2="100" y2="44" />
+    <circle cx="100" cy="24" r="4" fill="#38bdf8" />
+  </g>
+
+  <!-- Forge sparks -->
+  <g fill="url(#sparkGrad)">
+    <polygon points="72,60 76,70 86,74 76,78 72,88 68,78 58,74 68,70" />
+    <circle cx="128" cy="64" r="4.5" />
+    <circle cx="140" cy="76" r="2.8" />
+    <circle cx="56" cy="86" r="2.5" />
+  </g>
+
+  <!-- Blacksmith Anvil -->
+  <!-- Horn + Face -->
+  <path d="M 32 96 L 154 96 C 166 96 172 104 162 112 L 138 118 L 58 118 C 46 112 36 105 32 96 Z" fill="url(#anvilTop)" />
+  <!-- Waist -->
+  <path d="M 68 118 L 132 118 L 122 142 L 78 142 Z" fill="url(#anvilBody)" />
+  <!-- Base -->
+  <path d="M 52 142 L 148 142 L 158 162 L 42 162 Z" fill="url(#anvilBody)" />
+  <!-- Crisp bevel highlight -->
+  <line x1="36" y1="98" x2="156" y2="98" stroke="#ffffff" stroke-width="2" opacity="0.65" />
+</svg>

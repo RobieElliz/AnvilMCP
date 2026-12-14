@@ -1,9 +1,10 @@
 ---
 name: anvil-delegate
 description: >-
-  Partner skill for AnvilMCP (self-hosted OpenRouter subagent MCP). Teaches primary
-  coding agents when to delegate, how to write 1-shot worker specs, how to audit diffs
-  and lint output as Checker, and enforces an Ask-First Approval Gate to save credits.
+  Use proactively before reading >3 unfamiliar files, mapping or auditing a repository,
+  comparing multiple projects, inspecting SSH/Tailscale hosts, drafting >40-line
+  code/tests, or updating README/CHANGELOG/ARCHITECTURE docs. Enforces an Ask-First
+  Approval Gate before calling AnvilMCP.
 ---
 
 # AnvilMCP Partner Delegation (`anvil-mcp`)
@@ -31,6 +32,7 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 | New modules/scripts >40 lines, unit tests, repetitive refactors | **Delegate → `coder`** (`worker_draft` / `worker_batch_draft`) | Saves frontier output tokens; produces diff-first staged files + syntax check. |
 | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, docstrings | **Delegate → `writer`** | High-volume prose/markdown drafted cheaply for fast diff review. |
 | Surgical <15-line edits, auth/crypto/security logic, subtle race/concurrency bugs | **Do Directly** | Frontier reasoning is faster and safer than round-tripping a small edit. |
+| Deterministic/structured CAD & generated formats (`.kicad_sch`, `.kicad_pcb`, lockfiles, schemas) | **Do Directly (scripts / CLI)** | Deterministic Python scripts and native CLI tools are faster and safer than LLM diffs. |
 
 ---
 

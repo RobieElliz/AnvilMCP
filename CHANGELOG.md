@@ -2,6 +2,12 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.3.1] - 2026-12-14
+### Added & Improved
+- **Project Logo (`assets/anvil-mcp-logo.svg`):** Added custom AnvilMCP emblem to `README.md`.
+- **Real-World Cost Benchmark (`README.md`):** Documented measured `< 1¢` (`$0.00977`) repo audit + 3-file parallel refactor numbers.
+- **0-Context Skill Triggering (`skills/anvil-delegate/SKILL.md`):** Updated frontmatter `description:` to trigger proactively on >3-file reads, repo audits, multi-project comparisons, >40-line code/test drafts, and doc updates, plus added deterministic/CAD format guidance to the Triage Matrix.
+
 ## [0.3.0] - 2026-12-14
 ### Fixed & Improved
 - **Reasoning Control & Token Budgets (`models.yaml`, `openrouter.py`):** Added per-tier OpenRouter `reasoning` effort caps (`scout`: `low`, `coder`: `medium`, `writer`: `low`, all `exclude: true`) and raised `max_tokens` (`scout: 8192`, `coder: 16384`, `writer: 12288`) so thinking models cannot starve visible output.

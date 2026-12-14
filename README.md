@@ -1,7 +1,11 @@
-# AnvilMCP
-
-[![CI](https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<div align="center">
+  <img src="assets/anvil-mcp-logo.svg" width="128" height="128" alt="AnvilMCP Logo" />
+  <h1>AnvilMCP</h1>
+  <p>
+    <a href="https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml"><img src="https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  </p>
+</div>
 
 **Stop burning frontier AI credits on repo scans and boilerplate.**  
 AnvilMCP is a self-hostable **OpenRouter subagent MCP server** that lets your primary coding agent (Antigravity, Claude Code, Cursor, Windsurf) offload bulk file reading, cross-repo comparisons, and boilerplate/test/doc drafting to fast, low-cost OpenRouter models—with **diff-first staging**, **SHA-256 scan caching**, **Tailscale SSH reach**, and **live OpenRouter spend tracking**.
@@ -24,6 +28,17 @@ flowchart LR
     Server -- "Scout / Coder / Writer" --> OR["OpenRouter API"]
     Server -. "Optional Tailscale / LAN SSH" .-> Hosts["Remote Hosts (targets.yaml)"]
 ```
+
+### Real-World Cost Benchmark
+Measured on a live multi-file repository cleanup + parallel refactor:
+
+| Operation | Tier / Model | Tokens Offloaded | OpenRouter Cost | Outcome |
+| :--- | :--- | :--- | :--- | :--- |
+| **6-file repo audit** (`~57 KB`) | `scout` (`qwen/qwen4-35b-a3b`) | `29,685` | **`$0.002489`** | Line-cited brief (~23 s); kept ~30k tokens out of primary context |
+| **3-file parallel refactor** | `coder` + `writer` (`deepseek/deepseek-v4.1-flash-1017`) | `34,571` | **`$0.007280`** | Clean first-try diffs, `py_compile: ok`, `0` revisions needed (~25 s) |
+| **Repeat scan** (unchanged files) | `scout` (SHA-256 SQLite cache) | `0` | **`$0.000000`** | Instant cache hit |
+
+**Total for full audit + 3-file parallel refactor:** **`$0.00977` (< 1¢)**.
 
 ---
 
