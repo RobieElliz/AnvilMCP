@@ -1,0 +1,27 @@
+# Model tier routing for pve-ai-worker
+# Hot-reloadable via POST /api/v1/reload without restarting the container.
+
+tiers:
+  scout:
+    primary: "qwen/qwen4-35b-a3b"
+    fallback:
+      - "qwen/qwen3.8-flash"
+    temperature: 0.1
+    max_tokens: 4096
+    description: "Fast, ultra-low-cost scanning, extraction, and inter-project comparison."
+
+  coder:
+    primary: "deepseek/deepseek-v4.1-flash-1017"
+    fallback:
+      - "deepseek/deepseek-v4.1-flash"
+    temperature: 0.15
+    max_tokens: 8192
+    description: "Code generation, boilerplate, unit tests, and mechanical refactors."
+
+  writer:
+    primary: "deepseek/deepseek-v4.1-flash-1017"
+    fallback:
+      - "deepseek/deepseek-v4.1-flash"
+    temperature: 0.25
+    max_tokens: 8192
+    description: "Documentation, markdown guides, changelogs, and structured summaries."

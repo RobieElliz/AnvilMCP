@@ -1,0 +1,25 @@
+# Allowlisted SSH / Tailscale SSH targets reachable from the AnvilMCP server.
+# Copy this file to targets.yaml and set enabled: true for hosts you want to inspect.
+# SSH keys are mounted read-only at /root/.ssh inside the container.
+
+targets:
+  homelab-server:
+    host: "100.64.0.10"
+    lan_host: "192.168.1.50"
+    port: 22
+    user: "deploy"
+    enabled: false
+    allowed_paths:
+      - "/opt"
+      - "/srv"
+    notes: "Example homelab host via Tailscale or LAN"
+
+  cloud-vps:
+    host: "100.64.0.20"
+    port: 22
+    user: "deploy"
+    enabled: false
+    allowed_paths:
+      - "/opt"
+      - "/etc/caddy"
+    notes: "Example cloud VPS via Tailscale"

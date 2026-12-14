@@ -1,0 +1,31 @@
+# Secrets & local runtime configs
+.env
+.env.*
+!.env.example
+server/config/targets.yaml
+server/config/projects.yaml
+
+# Runtime data & staging
+server/data/
+.worker_staging/
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

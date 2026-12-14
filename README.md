@@ -1,0 +1,127 @@
+# AnvilMCP
+
+[![CI](https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/RobieElliz/AnvilMCP/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**Stop burning frontier AI credits on repo scans and boilerplate.**  
+AnvilMCP is a self-hostable **OpenRouter subagent MCP server** that lets your primary coding agent (Antigravity, Claude Code, Cursor, Windsurf) offload bulk file reading, cross-repo comparisons, and boilerplate/test/doc drafting to fast, low-cost OpenRouter models—with **diff-first staging**, **SHA-256 scan caching**, **Tailscale SSH reach**, and **live OpenRouter spend tracking**.
+
+---
+
+## Why AnvilMCP?
+
+Every time your frontier agent reads 30 files into its context window, you pay for those input tokens repeatedly on every turn. AnvilMCP flips that into an **Architect → Worker → Checker** loop:
+
+1. **Architect (Primary Agent):** Scopes the task and writes a tight, exact spec.
+2. **Worker (AnvilMCP + OpenRouter):** Reads the files directly, runs the scan (`scout`) or drafts the file (`coder` / `writer`), and writes to an isolated staging folder.
+3. **Checker (Primary Agent):** Reviews only the compact line-cited brief or unified diff + syntax check, then calls `worker_apply_staged` (or `worker_revise` for surgical fixes).
+
+```mermaid
+flowchart LR
+    Agent["Primary Agent (Architect + Checker)"] --> MCP["AnvilMCP Stdio Bridge"]
+    MCP -- "Secret-filtered files / diffs" --> Server["AnvilMCP Backend (Docker :8787)"]
+    Server -- "SHA-256 Cache Hit = $0.00" --> DB["SQLite Cache & Spend Ledger"]
+    Server -- "Scout / Coder / Writer" --> OR["OpenRouter API"]
+    Server -. "Optional Tailscale / LAN SSH" .-> Hosts["Remote Hosts (targets.yaml)"]
+```
+
+---
+
+## Key Features
+
+- **SHA-256 Scan Cache (`$0.00` Repeat Scans):** Unchanged files + identical questions hit the SQLite cache and track estimated USD saved.
+- **Diff-First Safe Staging:** Workers **never** overwrite live files directly. Every edit produces a `job_id`, unified diff, local syntax check (`py_compile`, `json`, `yaml`, `node --check`), and SHA-256 drift guard + backup on apply.
+- **Isolated, Multi-Project & Inter-Project Support:** Cache keys, spend ledger rows, and `.worker_staging/<project_id>/` are strictly partitioned by `project_id`.
+- **Live OpenRouter Spend Visibility (`worker_spend`):** Combines live OpenRouter `/api/v1/credits` + `/api/v1/key` usage with local per-project, per-tier, and per-model breakdowns.
+- **Automatic Secret & Binary Denylist:** Blocks `.env*`, `*.pem`, `*.key`, SSH keys, `credentials*.json`, `*secret*`, `.git/`, `node_modules/`, `.venv/`, and binaries before anything leaves your machine.
+- **Portable Across Machines (LAN → Tailscale Failover):** Run the backend once on a homelab/VPS (or locally in Docker) and connect from Windows, macOS, or Linux with automatic endpoint failover.
+
+---
+
+## Quickstart (3 Steps)
+
+### 1. Start the Backend (`server/`)
+
+```bash
+git clone https://github.com/RobieElliz/AnvilMCP.git
+cd AnvilMCP/server
+cp .env.example .env
+```
+
+Edit `server/.env` and set:
+- `OPENROUTER_API_KEY` — your OpenRouter key
+- `ANVIL_API_TOKEN` — a strong random bearer token (e.g., `openssl rand -hex 32`)
+
+Start the container:
+
+```bash
+docker compose up -d --build
+curl http://127.0.0.1:8787/health
+```
+
+*(Optional)* Edit `server/config/models.yaml` to customize your `scout`, `coder`, and `writer` OpenRouter models, or copy `server/config/targets.example.yaml` to `server/config/targets.yaml` for remote Tailscale/LAN SSH scanning.
+
+### 2. Install the Local MCP Client (`client/`)
+
+```bash
+cd ../client
+python -m venv .venv
+# Linux / macOS:
+.venv/bin/pip install -e .
+# Windows PowerShell:
+# .venv\Scripts\pip.exe install -e .
+```
+
+Or on macOS/Linux, run `./install_macos.sh`.
+
+### 3. Register in Your MCP Client
+
+Add `anvil-mcp` to your client's MCP config (`~/.gemini/config/mcp_config.json`, Claude Code, Cursor, etc.):
+
+```json
+{
+  "mcpServers": {
+    "anvil-mcp": {
+      "command": "/ABSOLUTE/PATH/TO/AnvilMCP/client/.venv/bin/anvil-mcp",
+      "args": [],
+      "env": {
+        "ANVIL_WORKER_URLS": "http://127.0.0.1:8787",
+        "ANVIL_API_TOKEN": "YOUR_ANVIL_API_TOKEN"
+      }
+    }
+  }
+}
+```
+
+> **Homelab + Tailscale tip:** Set `ANVIL_WORKER_URLS` to `"http://192.168.1.50:8787,http://100.64.0.10:8787"` so your laptop tries LAN first (`2.5s` connect timeout) and automatically fails over to Tailscale when you're away.
+
+*(Optional)* Copy `skills/anvil-delegate/SKILL.md` into your agent's skills directory if you want an **Ask-First Approval Gate** so your primary agent always asks before calling OpenRouter.
+
+---
+
+## MCP Tool Reference
+
+| Tool | Purpose |
+| :--- | :--- |
+| `worker_status` | Health check, active route (LAN/Tailscale), configured models, targets, today's spend |
+| `worker_spend` | Live OpenRouter prepaid credits/key usage + per-project/tier/model spend & cache savings |
+| `worker_scan` | Scan local workspace or allowlisted SSH target with SHA-256 caching |
+| `worker_compare_projects` | Multi-project or inter-project comparison across local and/or remote scopes |
+| `worker_draft` | Draft a new file or edit into staging (returns unified diff + syntax check) |
+| `worker_batch_draft` | Parallel diff-first drafting across multiple files/projects |
+| `worker_revise` | Iterate on an existing `job_id` using concise reviewer feedback |
+| `worker_apply_staged` | Apply a verified `job_id` after SHA-256 drift check + automatic backup |
+| `worker_ask` | Low-cost stateless prompt/triage tagged to a `project_id` |
+
+---
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Topology, SQLite schema, API endpoints, and security model
+- [AGENTS.md](AGENTS.md) — Operational contract & approval gate for AI agents
+- [CHANGELOG.md](CHANGELOG.md) — Release history
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution & testing guidelines
+
+## License
+
+[MIT](LICENSE)

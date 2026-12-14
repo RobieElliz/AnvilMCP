@@ -1,0 +1,9 @@
+# Optional named project registry for isolated, multi-project, and inter-project workflows.
+# Copy to projects.yaml if you want to attach metadata to project IDs.
+# Any project_id passed by your MCP client is automatically isolated in SQLite and staging.
+
+projects:
+  example-app:
+    description: "Example web application"
+    default_tier: "coder"
+    tags: ["web", "api"]
