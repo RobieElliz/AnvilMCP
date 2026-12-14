@@ -78,7 +78,7 @@ cfg = RuntimeConfig(CONFIG_DIR)
 db = WorkerDB(DATA_DIR / "worker.db")
 staging = StagingStore(DATA_DIR / "staging")
 
-app = FastAPI(title="anvil-mcp", version="0.1.0")
+app = FastAPI(title="anvil-mcp", version="0.6.1")
 
 
 # ---------------------------------------------------------------------------

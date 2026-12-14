@@ -2,6 +2,11 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.6.1] - 2026-12-14
+### Fixed & Polished
+- **Safer Default Compose Mount (`server/docker-compose.yml`):** Commented out `${HOME}/.ssh:/root/.ssh:ro` by default so public users don't bind-mount live SSH keys unless using remote SSH targets.
+- **Documentation & Version Sync (`ARCHITECTURE.md`, `AGENTS.md`, `SKILL.md`, `pyproject.toml`, `main.py`):** Synced API surface, approval-gate tool list, genericized workstation drive note, and bumped package/app version to `0.6.1`.
+
 ## [0.6.0] - 2026-12-14
 ### Added
 - **Gated Agentic Toolkit (`worker_run_agent`, `worker_list_capabilities`, `POST /api/v1/agent_step`):**

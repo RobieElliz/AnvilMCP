@@ -40,18 +40,23 @@ flowchart LR
 
 ## 3. SQLite Persistence (`server/app/db.py`)
 - **`scan_cache`**: Keyed by `SHA-256(project_id | scope_mode | content_hash | prompt_hash | model)`. Repeat scans on unchanged files return at `$0.00` and increment `estimated_saved_usd`.
-- **`spend_ledger`**: Records every call (`project_id`, `endpoint`, `tier`, `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`, `cache_hit`, `saved_usd`, `job_id`, `created_at`).
+- **`spend_ledger`**: Records every call (`project_id`, `endpoint`, `tier`, `provider`, `model`, `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_tokens`, `cost_usd`, `cache_hit`, `saved_usd`, `finish_reason`, `job_id`, `created_at`).
 - **`staged_jobs`**: Tracks `job_id`, `project_id`, `target`, `file_path`, `base_sha256`, `staged_content`, `diff_text`, `status` (`staged` | `revised` | `applied`).
 
 ## 4. HTTP API Surface (`server/app/main.py`)
+- `GET /` — Embedded zero-build dark-mode Web Dashboard (`server/app/static/index.html`, token-gated + `?demo=1`).
 - `GET /health` — Unauthenticated health & `openrouter_configured` check.
-- `GET /api/v1/status` — Authenticated config, targets, cache stats, and today's USD spend.
-- `GET /api/v1/spend?days=30&project_id=...` — Live OpenRouter `/api/v1/credits` + `/api/v1/key` combined with local SQLite breakdown by project, tier, model, and cache savings.
+- `GET /api/v1/status` — Authenticated providers health, models, targets, cache stats, and today's USD spend.
+- `GET /api/v1/spend?days=30&project_id=...` — Live OpenRouter `/api/v1/credits` + `/api/v1/key` combined with local SQLite breakdown by project, provider, tier, model, and cache savings.
+- `GET /api/v1/jobs` — Recent staged/revised/applied diff jobs for the Web UI Diff Inspector.
+- `GET/PUT/DELETE /api/v1/config*` — Pydantic-validated live tier, provider, and preset management (`models.yaml.bak` + hot-reload).
 - `POST /api/v1/scan` — Isolated, multi-project, or inter-project scan with SHA-256 cache.
 - `POST /api/v1/draft` & `POST /api/v1/batch_draft` — Diff-first staged code/doc generation.
 - `POST /api/v1/revise` — Iterative revision on an existing `job_id`.
 - `POST /api/v1/apply` — Remote SSH atomic apply with SHA-256 drift check + `.bak`, or local apply confirmation.
 - `POST /api/v1/ask` — Stateless low-cost delegation.
+- `POST /api/v1/agent_step` — Single tool-calling LLM turn for `worker_run_agent` (`client/anvil_mcp/agent_tools.py` & `downstream.py`).
+- `POST /api/v1/cache/clear` — Clear `scan_cache` (all or per-project).
 - `POST /api/v1/reload` — Hot-reload YAML configs without container restart.
 
 ## 5. Security Model

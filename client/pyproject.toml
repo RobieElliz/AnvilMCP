@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "anvil-mcp"
-version = "0.1.0"
+version = "0.6.1"
 description = "Portable Stdio MCP bridge for AnvilMCP (self-hostable OpenRouter subagent worker)."
 requires-python = ">=3.10"
 license = { text = "MIT" }
