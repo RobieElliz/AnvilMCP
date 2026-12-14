@@ -2,6 +2,13 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.5.0] - 2026-12-14
+### Added
+- **1-Prompt AI Installer (`INSTALL_FOR_AI.md`, `scripts/setup.py`):** Added an AI-agent installation playbook with a 5-question setup questionnaire and `--non-interactive` / `--json` CLI flags on `scripts/setup.py`.
+- **Live Config Management (`GET/PUT/DELETE /api/v1/config*`, `worker_configure`):** Pydantic-validated API and MCP tool allowing users and their AIs to inspect, add, edit, or delete model tiers, toggle local/cloud providers, or apply starter presets (`budget_openrouter`, `local_ollama`, `hybrid`) with automatic `models.yaml.bak` backups and hot-reload.
+- **Visual Config Editor & Presets in Web UI (`server/app/static/index.html`):** Added **+ Add Tier**, **Edit** tier/provider modals, and **3 One-Click Preset** buttons directly in the dashboard.
+- **Zero-Conflict Config Bootstrap (`server/config/models.example.yaml`):** Auto-copies `models.example.yaml` → `models.yaml` on first boot and gitignores `models.yaml` so user customizations never conflict with `git pull`.
+
 ## [0.4.1] - 2026-12-14
 ### Fixed & Improved
 - **Generous Tier `max_tokens` Headroom (`models.yaml`):** Raised `scout` (`12288`), `coder` (`32768`, keeping `reasoning.effort: "medium"`), and `writer` (`24576`) so reasoning models have plenty of room for large single-file outputs.

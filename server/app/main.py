@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+import shutil
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .db import WorkerDB, sha256_text
 from .providers import (
@@ -47,7 +49,12 @@ class RuntimeConfig:
         self.reload()
 
     def reload(self) -> None:
-        models_doc = _load_yaml(self.config_dir / "models.yaml")
+        models_path = self.config_dir / "models.yaml"
+        example_path = self.config_dir / "models.example.yaml"
+        if not models_path.exists() and example_path.exists():
+            models_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(example_path, models_path)
+        models_doc = _load_yaml(models_path)
         self.providers = resolve_providers(models_doc.get("providers"))
         self.models = models_doc.get("tiers", {})
         self.targets = _load_yaml(self.config_dir / "targets.yaml").get("targets", {})
@@ -269,6 +276,187 @@ async def get_spend(
     }
 
 
+_CONFIG_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$")
+_VALID_EFFORTS = {"none", "minimal", "low", "medium", "high"}
+
+
+class TierConfigUpdate(BaseModel):
+    primary: str = Field(min_length=1, max_length=160)
+    fallback: list[str] = Field(default_factory=list)
+    temperature: float = Field(default=0.15, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=16384, ge=256, le=200000)
+    reasoning: dict[str, Any] | None = None
+    local_only: bool = False
+    max_input_bytes: int | None = Field(default=None, ge=4096, le=2000000)
+    description: str = Field(default="", max_length=300)
+
+    @field_validator("primary")
+    @classmethod
+    def _clean_primary(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("primary model cannot be empty.")
+        return s
+
+    @field_validator("reasoning")
+    @classmethod
+    def _validate_reasoning(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        effort = v.get("effort")
+        if effort is not None and effort not in _VALID_EFFORTS:
+            raise ValueError(f"Invalid reasoning.effort '{effort}'; expected one of {sorted(_VALID_EFFORTS)}")
+        return v
+
+
+class ProviderConfigUpdate(BaseModel):
+    type: Literal["openrouter", "ollama", "openai_compatible"] = "openai_compatible"
+    base_url: str = Field(min_length=8, max_length=300)
+    enabled: bool = True
+    num_ctx: int | None = Field(default=None, ge=2048, le=1048576)
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_url(cls, v: str) -> str:
+        s = v.strip()
+        if not (s.startswith("http://") or s.startswith("https://")):
+            raise ValueError("base_url must start with http:// or https://")
+        return s
+
+
+CONFIG_PRESETS: dict[str, dict[str, Any]] = {
+    "budget_openrouter": {
+        "label": "Budget OpenRouter (<1¢)",
+        "description": "Cloud-only OpenRouter routing using Qwen4 35B A3B (scout) + DeepSeek V4.1 Flash 1017 (coder/writer).",
+        "tiers": {
+            "scout": {
+                "primary": "qwen/qwen4-35b-a3b",
+                "fallback": ["deepseek/deepseek-v4.1-flash", "qwen/qwen3.8-flash"],
+                "temperature": 0.1,
+                "max_tokens": 12288,
+                "reasoning": {"effort": "low", "exclude": True},
+                "description": "Fast, ultra-low-cost scanning, extraction, and inter-project comparison.",
+            },
+            "coder": {
+                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "fallback": ["deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.15,
+                "max_tokens": 32768,
+                "reasoning": {"effort": "medium", "exclude": True},
+                "description": "Code generation, boilerplate, unit tests, and mechanical refactors.",
+            },
+            "writer": {
+                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "fallback": ["deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.25,
+                "max_tokens": 24576,
+                "reasoning": {"effort": "low", "exclude": True},
+                "description": "Documentation, markdown guides, changelogs, and structured summaries.",
+            },
+        },
+    },
+    "local_ollama": {
+        "label": "100% Local Ollama ($0)",
+        "description": "Enables Ollama and routes scout/coder/writer locally with local_only: true privacy lock.",
+        "enable_provider": "ollama",
+        "tiers": {
+            "scout": {
+                "primary": "ollama/qwen3:8b",
+                "fallback": [],
+                "local_only": True,
+                "max_input_bytes": 80000,
+                "temperature": 0.1,
+                "max_tokens": 8192,
+                "description": "100% local Ollama repo scanner ($0.00).",
+            },
+            "coder": {
+                "primary": "ollama/qwen2.5-coder:14b",
+                "fallback": [],
+                "local_only": True,
+                "max_input_bytes": 80000,
+                "temperature": 0.15,
+                "max_tokens": 12288,
+                "description": "100% local Ollama coder ($0.00).",
+            },
+            "writer": {
+                "primary": "ollama/qwen3:8b",
+                "fallback": [],
+                "local_only": True,
+                "max_input_bytes": 80000,
+                "temperature": 0.25,
+                "max_tokens": 8192,
+                "description": "100% local Ollama docs writer ($0.00).",
+            },
+        },
+    },
+    "hybrid": {
+        "label": "Hybrid (Local + Cloud Fallback)",
+        "description": "Tries local Ollama first ($0.00) for local-scout, with automatic OpenRouter fallback if offline.",
+        "enable_provider": "ollama",
+        "tiers": {
+            "scout": {
+                "primary": "qwen/qwen4-35b-a3b",
+                "fallback": ["deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.1,
+                "max_tokens": 12288,
+                "reasoning": {"effort": "low", "exclude": True},
+                "description": "Cloud scout with reasoning effort capped low.",
+            },
+            "coder": {
+                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "fallback": ["deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.15,
+                "max_tokens": 32768,
+                "reasoning": {"effort": "medium", "exclude": True},
+                "description": "Cloud coder with medium reasoning and 32k completion headroom.",
+            },
+            "local-scout": {
+                "primary": "ollama/qwen3:8b",
+                "fallback": ["openrouter/qwen/qwen4-35b-a3b"],
+                "local_only": False,
+                "max_input_bytes": 80000,
+                "temperature": 0.1,
+                "max_tokens": 8192,
+                "description": "Local GPU first ($0.00) -> OpenRouter fallback if asleep.",
+            },
+            "private": {
+                "primary": "ollama/qwen2.5-coder:14b",
+                "fallback": [],
+                "local_only": True,
+                "max_input_bytes": 80000,
+                "temperature": 0.1,
+                "max_tokens": 8192,
+                "description": "Strict offline privacy lock (local_only: true).",
+            },
+        },
+    },
+}
+
+
+def _validate_config_slug(name: str, kind: str) -> str:
+    cleaned = name.strip()
+    if not _CONFIG_NAME_RE.match(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid {kind} name '{name}'. Use alphanumeric, '.', '_', '-' (1-48 chars).",
+        )
+    return cleaned
+
+
+def _save_models_yaml(doc: dict[str, Any]) -> None:
+    models_path = cfg.config_dir / "models.yaml"
+    models_path.parent.mkdir(parents=True, exist_ok=True)
+    if models_path.exists():
+        shutil.copy2(models_path, cfg.config_dir / "models.yaml.bak")
+    tmp_path = cfg.config_dir / "models.yaml.tmp"
+    tmp_path.write_text(
+        yaml.safe_dump(doc, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    tmp_path.replace(models_path)
+    cfg.reload()
+
+
 @app.post("/api/v1/reload", dependencies=[Depends(verify_bearer_token)])
 async def reload_config() -> dict[str, Any]:
     cfg.reload()
@@ -278,6 +466,101 @@ async def reload_config() -> dict[str, Any]:
         "targets": list(cfg.targets.keys()),
         "projects": list(cfg.projects.keys()),
     }
+
+
+@app.get("/api/v1/config", dependencies=[Depends(verify_bearer_token)])
+async def get_config() -> dict[str, Any]:
+    raw_doc = _load_yaml(cfg.config_dir / "models.yaml")
+    safe_providers = {
+        name: {k: v for k, v in pcfg.items() if "key" not in k.lower() and "secret" not in k.lower()}
+        for name, pcfg in cfg.providers.items()
+    }
+    return {
+        "providers": safe_providers,
+        "tiers": raw_doc.get("tiers", cfg.models),
+        "presets": {
+            k: {"label": v["label"], "description": v["description"]}
+            for k, v in CONFIG_PRESETS.items()
+        },
+    }
+
+
+@app.put("/api/v1/config/tier/{tier_name}", dependencies=[Depends(verify_bearer_token)])
+async def upsert_tier_config(tier_name: str, body: TierConfigUpdate) -> dict[str, Any]:
+    tname = _validate_config_slug(tier_name, "tier")
+    doc = _load_yaml(cfg.config_dir / "models.yaml")
+    doc.setdefault("providers", cfg.providers)
+    tiers = doc.setdefault("tiers", {})
+    tier_dict: dict[str, Any] = {
+        "primary": body.primary,
+        "fallback": [f.strip() for f in body.fallback if f.strip()],
+        "temperature": body.temperature,
+        "max_tokens": body.max_tokens,
+        "local_only": body.local_only,
+    }
+    if body.reasoning is not None:
+        tier_dict["reasoning"] = body.reasoning
+    if body.max_input_bytes is not None:
+        tier_dict["max_input_bytes"] = body.max_input_bytes
+    if body.description:
+        tier_dict["description"] = body.description
+    tiers[tname] = tier_dict
+    _save_models_yaml(doc)
+    return {"saved": True, "tier": tname, "config": cfg.models.get(tname)}
+
+
+@app.delete("/api/v1/config/tier/{tier_name}", dependencies=[Depends(verify_bearer_token)])
+async def delete_tier_config(tier_name: str) -> dict[str, Any]:
+    tname = _validate_config_slug(tier_name, "tier")
+    doc = _load_yaml(cfg.config_dir / "models.yaml")
+    tiers = doc.get("tiers") or {}
+    if tname not in tiers:
+        raise HTTPException(status_code=404, detail=f"Tier '{tname}' not found.")
+    if len(tiers) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the last remaining tier.")
+    del tiers[tname]
+    _save_models_yaml(doc)
+    return {"deleted": True, "tier": tname, "remaining_tiers": list(cfg.models.keys())}
+
+
+@app.put("/api/v1/config/provider/{provider_name}", dependencies=[Depends(verify_bearer_token)])
+async def upsert_provider_config(provider_name: str, body: ProviderConfigUpdate) -> dict[str, Any]:
+    pname = _validate_config_slug(provider_name, "provider")
+    doc = _load_yaml(cfg.config_dir / "models.yaml")
+    providers = doc.setdefault("providers", {})
+    p_dict: dict[str, Any] = {
+        "type": body.type,
+        "base_url": body.base_url,
+        "enabled": body.enabled,
+    }
+    if body.num_ctx is not None:
+        p_dict["num_ctx"] = body.num_ctx
+    providers[pname] = p_dict
+    _save_models_yaml(doc)
+    return {"saved": True, "provider": pname, "config": cfg.providers.get(pname)}
+
+
+@app.post("/api/v1/config/preset/{preset_name}", dependencies=[Depends(verify_bearer_token)])
+async def apply_config_preset(preset_name: str) -> dict[str, Any]:
+    preset = CONFIG_PRESETS.get(preset_name)
+    if not preset:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown preset '{preset_name}'. Available: {list(CONFIG_PRESETS.keys())}",
+        )
+    doc = _load_yaml(cfg.config_dir / "models.yaml")
+    providers = doc.setdefault("providers", {})
+    if not providers:
+        providers.update({
+            k: {pk: pv for pk, pv in v.items() if "key" not in pk.lower()}
+            for k, v in cfg.providers.items()
+        })
+    enable_prov = preset.get("enable_provider")
+    if enable_prov and enable_prov in providers:
+        providers[enable_prov]["enabled"] = True
+    doc["tiers"] = dict(preset["tiers"])
+    _save_models_yaml(doc)
+    return {"applied_preset": preset_name, "tiers": list(cfg.models.keys())}
 
 
 @app.post("/api/v1/cache/clear", dependencies=[Depends(verify_bearer_token)])

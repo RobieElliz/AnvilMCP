@@ -14,12 +14,12 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 ---
 
 ## 1. Mandatory Ask-First Approval Gate
-- **NEVER auto-invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, or `worker_ask` without user confirmation.
-- Whenever offloading to AnvilMCP would save significant context or output tokens, **ask first in 1–2 concise sentences** stating:
-  - **Scope & `project_id`:** What files/folders/targets will be read or drafted.
+- **NEVER auto-invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, `worker_ask`, or mutating `worker_configure` actions (`set_tier`, `delete_tier`, `set_provider`, `apply_preset`) without user confirmation.
+- Whenever offloading to AnvilMCP (or tuning a tier/provider via `worker_configure`) would help, **ask first in 1–2 concise sentences** stating:
+  - **Scope & `project_id`:** What files/folders/targets will be read or drafted (or which tier/provider will be tuned).
   - **Tier & Goal:** `scout` (scan/compare), `coder` (code/tests/refactors), or `writer` (docs).
 - Proceed immediately if the user confirms or already asked to use AnvilMCP.
-- Read-only `worker_status` and `worker_spend` may be called directly when the user asks about health or OpenRouter spend.
+- Read-only `worker_status`, `worker_spend`, and `worker_configure(action="get")` may be called directly when checking health, spend, or active config.
 
 ---
 

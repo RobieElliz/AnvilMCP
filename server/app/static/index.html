@@ -190,9 +190,17 @@
     </section>
 
     <section class="card span-5">
-      <h2>Providers &amp; Model Tiers <small>Hybrid routing</small></h2>
+      <h2>
+        <span>Providers &amp; Model Tiers</span>
+        <button class="btn primary" style="padding:4px 9px;font-size:11.5px;" onclick="openTierModal()">+ Add Tier</button>
+      </h2>
+      <div class="tabs" style="margin-bottom:10px;">
+        <button class="tab" onclick="applyPreset('budget_openrouter')">Budget OpenRouter</button>
+        <button class="tab" onclick="applyPreset('local_ollama')">100% Local Ollama</button>
+        <button class="tab" onclick="applyPreset('hybrid')">Hybrid</button>
+      </div>
       <div class="providers-grid" id="providers-grid"></div>
-      <table><thead><tr><th>Tier</th><th>Primary</th><th>Privacy</th></tr></thead><tbody id="tbl-tiers"></tbody></table>
+      <table><thead><tr><th>Tier</th><th>Primary</th><th>Tokens</th><th></th></tr></thead><tbody id="tbl-tiers"></tbody></table>
     </section>
 
     <section class="card span-7">
@@ -228,10 +236,51 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="tier-modal">
+    <div class="modal" style="width:440px;">
+      <h3 id="tm-title">Edit Tier</h3>
+      <div class="err" id="tm-err"></div>
+      <input type="text" id="tm-name" placeholder="Tier name (e.g. coder, fast-local)" />
+      <input type="text" id="tm-primary" placeholder="Primary model (e.g. qwen/qwen4-35b-a3b or ollama/qwen3:8b)" />
+      <input type="text" id="tm-fallback" placeholder="Fallback models (comma-separated, optional)" />
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+        <input type="number" id="tm-max-tokens" placeholder="max_tokens" value="16384" />
+        <input type="number" step="0.05" id="tm-temp" placeholder="temp" value="0.15" />
+        <input type="text" id="tm-effort" placeholder="effort (none/low/med)" value="low" />
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:12px;color:var(--muted);">
+        <input type="checkbox" id="tm-local-only" style="width:auto;margin:0;" /> Strict <code>local_only</code> privacy lock (block cloud fallback)
+      </label>
+      <div style="display:flex;gap:8px;">
+        <button class="btn primary" style="flex:1" onclick="saveTier()">Save Tier</button>
+        <button class="btn" id="tm-del-btn" onclick="deleteTier()">Delete</button>
+        <button class="btn" onclick="closeModal('tier-modal')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="prov-modal">
+    <div class="modal" style="width:420px;">
+      <h3 id="pm-title">Edit Provider</h3>
+      <div class="err" id="pm-err"></div>
+      <input type="text" id="pm-type" readonly style="opacity:0.7" />
+      <input type="text" id="pm-url" placeholder="Base URL (http://...)" />
+      <input type="number" id="pm-ctx" placeholder="num_ctx (Ollama only, e.g. 32768)" />
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:12px;color:var(--muted);">
+        <input type="checkbox" id="pm-enabled" style="width:auto;margin:0;" /> Provider Enabled
+      </label>
+      <div style="display:flex;gap:8px;">
+        <button class="btn primary" style="flex:1" onclick="saveProvider()">Save Provider</button>
+        <button class="btn" onclick="closeModal('prov-modal')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 const IS_DEMO = new URLSearchParams(location.search).has('demo');
 let activeClient = 'agy';
 let cachedJobs = [];
+let cachedStatus = {};
 
 const DEMO_DATA = {
   status: {
@@ -319,6 +368,7 @@ function esc(s) {
 }
 
 function renderAll(status, spend, jobs) {
+  cachedStatus = status || {};
   const pill = document.getElementById('conn-pill');
   const txt = document.getElementById('conn-text');
   pill.className = 'pill ' + (IS_DEMO ? 'demo' : 'ok');
@@ -354,12 +404,12 @@ function renderAll(status, spend, jobs) {
     const st = info.status || 'unknown';
     const cls = (st === 'online' || st === 'configured') ? 'ok' : (st === 'offline' ? 'off' : '');
     const extra = info.models_count ? ` (${info.models_count})` : '';
-    return `<div class="prov-box"><div><div class="prov-name">${esc(name)}</div><div class="prov-url">${esc(info.type || '')}</div></div><span class="pill ${cls}"><span class="dot"></span>${esc(st)}${extra}</span></div>`;
+    return `<div class="prov-box" style="cursor:pointer" onclick="openProvModal('${esc(name)}')"><div><div class="prov-name">${esc(name)}</div><div class="prov-url">${esc(info.type || '')}</div></div><span class="pill ${cls}"><span class="dot"></span>${esc(st)}${extra}</span></div>`;
   }).join('');
 
   const tiers = status.models || {};
   document.getElementById('tbl-tiers').innerHTML = Object.entries(tiers).map(([t, cfg]) =>
-    `<tr><td><code>${esc(t)}</code></td><td><code>${esc(cfg.primary)}</code></td><td>${cfg.local_only ? '<span class="pill ok">local_only</span>' : 'hybrid/cloud'}</td></tr>`
+    `<tr><td><code>${esc(t)}</code></td><td><code>${esc(cfg.primary)}</code></td><td>${cfg.max_tokens || 8192}${cfg.local_only ? ' · <span class="pill ok">local</span>' : ''}</td><td><button class="btn" style="padding:2px 8px;font-size:11px;" onclick="openTierModal('${esc(t)}')">Edit</button></td></tr>`
   ).join('');
 
   cachedJobs = jobs || [];
@@ -436,6 +486,88 @@ async function reloadConfig() {
 async function clearCache() {
   if (IS_DEMO) return;
   await apiFetch('/api/v1/cache/clear', { method: 'POST' });
+  await loadAll();
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function openTierModal(tierName = '') {
+  document.getElementById('tm-err').textContent = '';
+  const tiers = cachedStatus.models || {};
+  const existing = tierName ? tiers[tierName] : null;
+  document.getElementById('tm-title').textContent = existing ? `Edit Tier: ${tierName}` : 'Add New Tier';
+  document.getElementById('tm-name').value = tierName;
+  document.getElementById('tm-name').readOnly = Boolean(existing);
+  document.getElementById('tm-primary').value = existing?.primary || '';
+  document.getElementById('tm-fallback').value = (existing?.fallback || []).join(', ');
+  document.getElementById('tm-max-tokens').value = existing?.max_tokens || 16384;
+  document.getElementById('tm-temp').value = existing?.temperature ?? 0.15;
+  document.getElementById('tm-effort').value = existing?.reasoning?.effort || '';
+  document.getElementById('tm-local-only').checked = Boolean(existing?.local_only);
+  document.getElementById('tm-del-btn').style.display = existing ? 'inline-block' : 'none';
+  document.getElementById('tier-modal').classList.add('open');
+}
+
+async function saveTier() {
+  if (IS_DEMO) { closeModal('tier-modal'); return; }
+  const name = document.getElementById('tm-name').value.trim();
+  const primary = document.getElementById('tm-primary').value.trim();
+  const fallback = document.getElementById('tm-fallback').value.split(',').map(s => s.trim()).filter(Boolean);
+  const max_tokens = Number(document.getElementById('tm-max-tokens').value || 16384);
+  const temperature = Number(document.getElementById('tm-temp').value || 0.15);
+  const effort = document.getElementById('tm-effort').value.trim();
+  const local_only = document.getElementById('tm-local-only').checked;
+  const body = { primary, fallback, max_tokens, temperature, local_only };
+  if (effort) body.reasoning = { effort, exclude: true };
+  try {
+    await apiFetch(`/api/v1/config/tier/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(body) });
+    closeModal('tier-modal');
+    await loadAll();
+  } catch (e) { document.getElementById('tm-err').textContent = e.message; }
+}
+
+async function deleteTier() {
+  if (IS_DEMO) { closeModal('tier-modal'); return; }
+  const name = document.getElementById('tm-name').value.trim();
+  try {
+    await apiFetch(`/api/v1/config/tier/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    closeModal('tier-modal');
+    await loadAll();
+  } catch (e) { document.getElementById('tm-err').textContent = e.message; }
+}
+
+let editingProv = '';
+function openProvModal(name) {
+  editingProv = name;
+  const info = (cachedStatus.providers || {})[name] || {};
+  document.getElementById('pm-err').textContent = '';
+  document.getElementById('pm-title').textContent = `Edit Provider: ${name}`;
+  document.getElementById('pm-type').value = info.type || 'openai_compatible';
+  document.getElementById('pm-url').value = info.base_url || '';
+  document.getElementById('pm-ctx').value = info.type === 'ollama' ? 32768 : '';
+  document.getElementById('pm-enabled').checked = Boolean(info.enabled);
+  document.getElementById('prov-modal').classList.add('open');
+}
+
+async function saveProvider() {
+  if (IS_DEMO) { closeModal('prov-modal'); return; }
+  const body = {
+    type: document.getElementById('pm-type').value.trim(),
+    base_url: document.getElementById('pm-url').value.trim(),
+    enabled: document.getElementById('pm-enabled').checked,
+  };
+  const ctxVal = document.getElementById('pm-ctx').value.trim();
+  if (ctxVal) body.num_ctx = Number(ctxVal);
+  try {
+    await apiFetch(`/api/v1/config/provider/${encodeURIComponent(editingProv)}`, { method: 'PUT', body: JSON.stringify(body) });
+    closeModal('prov-modal');
+    await loadAll();
+  } catch (e) { document.getElementById('pm-err').textContent = e.message; }
+}
+
+async function applyPreset(name) {
+  if (IS_DEMO) return;
+  await apiFetch(`/api/v1/config/preset/${encodeURIComponent(name)}`, { method: 'POST' });
   await loadAll();
 }
 

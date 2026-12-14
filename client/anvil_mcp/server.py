@@ -730,6 +730,39 @@ async def worker_ask(
     return json.dumps(data, indent=2)
 
 
+@mcp.tool()
+async def worker_configure(
+    action: str = "get",
+    name: str = "",
+    config: dict[str, Any] | None = None,
+) -> str:
+    """Inspect or safely update AnvilMCP tiers, providers, or presets (action: get | set_tier | delete_tier | set_provider | apply_preset)."""
+    act = action.strip().lower()
+    if act == "get":
+        route, data = await _request("GET", "/api/v1/config", timeout=15.0)
+    elif act == "set_tier":
+        if not name.strip() or not config:
+            raise ValueError("set_tier requires both 'name' and 'config'.")
+        route, data = await _request("PUT", f"/api/v1/config/tier/{name.strip()}", json_body=config, timeout=15.0)
+    elif act == "delete_tier":
+        if not name.strip():
+            raise ValueError("delete_tier requires 'name'.")
+        route, data = await _request("DELETE", f"/api/v1/config/tier/{name.strip()}", timeout=15.0)
+    elif act == "set_provider":
+        if not name.strip() or not config:
+            raise ValueError("set_provider requires both 'name' and 'config'.")
+        route, data = await _request("PUT", f"/api/v1/config/provider/{name.strip()}", json_body=config, timeout=15.0)
+    elif act == "apply_preset":
+        if not name.strip():
+            raise ValueError("apply_preset requires 'name' (budget_openrouter | local_ollama | hybrid).")
+        route, data = await _request("POST", f"/api/v1/config/preset/{name.strip()}", timeout=15.0)
+    else:
+        raise ValueError(f"Unsupported action '{action}'. Use get | set_tier | delete_tier | set_provider | apply_preset.")
+
+    data["active_route"] = route
+    return json.dumps(data, indent=2)
+
+
 def main() -> None:
     mcp.run(transport="stdio")
 

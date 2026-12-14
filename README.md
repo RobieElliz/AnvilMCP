@@ -7,8 +7,18 @@
   </p>
 </div>
 
-**Stop burning frontier AI credits on repo scans and boilerplate.**  
-AnvilMCP is a self-hostable **OpenRouter subagent MCP server** that lets your primary coding agent (Antigravity, Claude Code, Cursor, Windsurf) offload bulk file reading, cross-repo comparisons, and boilerplate/test/doc drafting to fast, low-cost OpenRouter models—with **diff-first staging**, **SHA-256 scan caching**, **Tailscale SSH reach**, and **live OpenRouter spend tracking**.
+<p><strong>Stop burning frontier AI credits on repo scans and boilerplate.</strong><br/>
+AnvilMCP is a self-hostable <strong>OpenRouter &amp; Local AI subagent MCP server</strong> that lets your primary coding agent (Antigravity, Claude Code, Cursor, Windsurf) offload bulk file reading, cross-repo comparisons, and boilerplate/test/doc drafting—with <strong>diff-first staging</strong>, <strong>SHA-256 scan caching</strong>, <strong>live config tuning</strong>, and <strong>spend tracking</strong>.</p>
+
+---
+
+## 1-Prompt AI Install (Claude Code / Antigravity / Cursor / Windsurf)
+
+Just paste this into your coding agent—it will run a 5-question setup questionnaire (OpenRouter vs Local Ollama/LM Studio vs Hybrid, keys, and skill install) and wire everything up safely:
+
+```text
+Install and configure AnvilMCP from https://github.com/RobieElliz/AnvilMCP by following INSTALL_FOR_AI.md. Ask me the setup questionnaire first before making changes.
+```
 
 ---
 
@@ -91,7 +101,7 @@ docker compose up -d --build
 curl http://127.0.0.1:8787/health
 ```
 
-Then open **`http://127.0.0.1:8787/`** for the Web Dashboard. *(Optional: edit `server/config/models.yaml` to customize models or `num_ctx`, or copy `server/config/targets.example.yaml` to `server/config/targets.yaml` for remote Tailscale/LAN SSH scanning.)*
+Then open **`http://127.0.0.1:8787/`** for the Web Dashboard where you can switch **1-click presets** (`Budget OpenRouter`, `100% Local Ollama`, `Hybrid`) or edit/add model tiers and providers visually. *(AnvilMCP auto-bootstraps `server/config/models.yaml` from `models.example.yaml` on first boot so your custom settings never conflict with `git pull`.)*
 
 ### 2. Install the Local MCP Client (`client/`)
 
@@ -166,11 +176,13 @@ AnvilMCP ships with a progressive-disclosure **Partner Skill** that teaches your
 | `worker_revise` | Iterate on an existing `job_id` using concise reviewer feedback |
 | `worker_apply_staged` | Apply a verified `job_id` after SHA-256 drift check + automatic backup |
 | `worker_ask` | Low-cost stateless prompt/triage tagged to a `project_id` |
+| `worker_configure` | Inspect or safely update tiers, local/cloud providers, or starter presets (`get \| set_tier \| delete_tier \| set_provider \| apply_preset`) |
 
 ---
 
 ## Documentation
 
+- [INSTALL_FOR_AI.md](INSTALL_FOR_AI.md) — 1-prompt AI installer playbook & 5-question setup questionnaire
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Topology, SQLite schema, API endpoints, and security model
 - [AGENTS.md](AGENTS.md) — Operational contract & approval gate for AI agents
 - [CHANGELOG.md](CHANGELOG.md) — Release history

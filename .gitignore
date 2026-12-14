@@ -4,6 +4,8 @@
 !.env.example
 server/config/targets.yaml
 server/config/projects.yaml
+server/config/models.yaml
+server/config/models.yaml.bak
 
 # Runtime data & staging
 server/data/

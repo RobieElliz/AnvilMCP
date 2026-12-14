@@ -309,6 +309,62 @@ class TestLocalAIProvidersAndWebUI(unittest.TestCase):
         text = html_path.read_text(encoding="utf-8")
         self.assertIn("AnvilMCP", text)
         self.assertIn("/api/v1/spend", text)
+        self.assertIn("/api/v1/config/tier/", text)
+
+    def test_config_models_validation_and_bootstrap(self) -> None:
+        from pydantic import ValidationError
+        from app.main import ProviderConfigUpdate, RuntimeConfig, TierConfigUpdate
+
+        ok_tier = TierConfigUpdate(primary="qwen/qwen4-35b-a3b", max_tokens=12288, temperature=0.1, reasoning={"effort": "low"})
+        self.assertEqual(ok_tier.max_tokens, 12288)
+        with self.assertRaises(ValidationError):
+            TierConfigUpdate(primary="x", temperature=5.0)
+        with self.assertRaises(ValidationError):
+            TierConfigUpdate(primary="x", reasoning={"effort": "invalid"})
+        with self.assertRaises(ValidationError):
+            ProviderConfigUpdate(type="ollama", base_url="ftp://bad")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = Path(tmp)
+            (cdir / "models.example.yaml").write_text(
+                "tiers:\n  scout:\n    primary: qwen/qwen4-35b-a3b\n",
+                encoding="utf-8",
+            )
+            rc = RuntimeConfig(cdir)
+            self.assertTrue((cdir / "models.yaml").exists())
+            self.assertIn("scout", rc.models)
+
+    def test_setup_wizard_non_interactive_json(self) -> None:
+        import json
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env_out = Path(tmp) / "server" / ".env"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "setup.py"),
+                    "--non-interactive",
+                    "--mode",
+                    "hybrid",
+                    "--ollama-url",
+                    "http://localhost:11434/v1",
+                    "--env-path",
+                    str(env_out),
+                    "--force",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["ok"])
+            self.assertTrue(payload["openrouter_placeholder"])
+            self.assertTrue(env_out.exists())
+            env_text = env_out.read_text(encoding="utf-8")
+            self.assertIn("OLLAMA_BASE_URL=http://localhost:11434/v1", env_text)
+            self.assertIn("ANVIL_API_TOKEN=", env_text)
 
 
 if __name__ == "__main__":
