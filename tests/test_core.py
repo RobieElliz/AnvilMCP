@@ -372,5 +372,97 @@ class TestLocalAIProvidersAndWebUI(unittest.TestCase):
             self.assertIn("ANVIL_API_TOKEN=", env_text)
 
 
+class TestAgenticToolkitSecurity(unittest.TestCase):
+    def test_ssrf_guard_blocks_private_and_tailscale(self) -> None:
+        from anvil_mcp.agent_tools import is_safe_public_url
+
+        blocked = [
+            "http://127.0.0.1:8787/health",
+            "http://localhost:8080/",
+            "http://192.168.1.50/admin",
+            "http://10.0.0.1/",
+            "http://100.64.0.10:8787/",
+            "http://169.254.169.254/latest/meta-data/",
+            "file:///etc/passwd",
+        ]
+        for url in blocked:
+            ok, _ = is_safe_public_url(url)
+            self.assertFalse(ok, f"Expected SSRF guard to block: {url}")
+
+        ok_pub, _ = is_safe_public_url("https://1.1.1.1/")
+        self.assertTrue(ok_pub)
+
+    def test_shell_run_allowlist_and_injection_guard(self) -> None:
+        import json
+        from anvil_mcp.agent_tools import shell_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res_empty = json.loads(shell_run(tmp, "python --version", allowed_commands=[]))
+            self.assertIn("error", res_empty)
+
+            res_inj = json.loads(shell_run(tmp, "python --version && echo pwned", allowed_commands=["python"]))
+            self.assertIn("error", res_inj)
+
+            res_unlisted = json.loads(shell_run(tmp, "whoami", allowed_commands=["python"]))
+            self.assertIn("error", res_unlisted)
+
+            res_ok = json.loads(shell_run(tmp, f"{sys.executable} --version", allowed_commands=[sys.executable]))
+            self.assertEqual(res_ok["returncode"], 0)
+
+    def test_sandboxed_fs_tools_and_staging(self) -> None:
+        import json
+        from anvil_mcp.agent_tools import fs_list, fs_read, fs_search, fs_stage_write
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".env").write_text("SECRET=123\n", encoding="utf-8")
+            (root / "hello.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+
+            listed = json.loads(fs_list(tmp))
+            self.assertIn("hello.py", listed["entries"])
+            self.assertNotIn(".env", listed["entries"])
+
+            searched = json.loads(fs_search(tmp, "greet"))
+            self.assertEqual(searched["count"], 1)
+
+            blocked_read = json.loads(fs_read(tmp, ".env"))
+            self.assertIn("error", blocked_read)
+
+            staged = fs_stage_write(tmp, "test-proj", "hello.py", "def greet():\n    return 'hello'\n")
+            self.assertEqual(staged["lint_status"], "py_compile: ok")
+            # Live file untouched
+            self.assertIn("'hi'", (root / "hello.py").read_text(encoding="utf-8"))
+
+    def test_self_recursion_mcp_blocked(self) -> None:
+        import asyncio
+        import json
+        from anvil_mcp.downstream import DownstreamMCPHub, list_downstream_servers
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "pve-worker": {"command": "python", "args": []},
+                            "anvil-mcp": {"command": "anvil-mcp", "args": []},
+                            "other-tool": {"url": "http://127.0.0.1:9999/mcp"},
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            listed = [s["name"] for s in list_downstream_servers(cfg)]
+            self.assertEqual(listed, ["other-tool"])
+
+            async def _try_hub() -> list[str]:
+                async with DownstreamMCPHub(["pve-worker", "anvil-mcp"], config_path=cfg) as hub:
+                    return hub.connection_errors
+
+            errs = asyncio.run(_try_hub())
+            self.assertEqual(len(errs), 2)
+            self.assertTrue(all("self-recursion" in e for e in errs))
+
+
 if __name__ == "__main__":
     unittest.main()

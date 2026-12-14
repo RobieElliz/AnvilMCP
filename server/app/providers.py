@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -32,6 +32,7 @@ class CompletionResult:
     cost_usd: float
     finish_reason: str = "stop"
     reasoning_tokens: int = 0
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 def expand_env_vars(value: Any) -> Any:
@@ -158,10 +159,12 @@ async def _single_completion(
     pcfg: dict[str, Any],
     *,
     model_id: str,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     temperature: float,
     max_tokens: int,
     reasoning: dict[str, Any] | None,
+    tools: list[dict[str, Any]] | None,
+    tool_choice: Any,
     timeout_seconds: float,
 ) -> CompletionResult:
     ptype = pcfg.get("type", "openai_compatible")
@@ -174,6 +177,10 @@ async def _single_completion(
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    if tools:
+        payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
     if ptype == "openrouter":
         payload["usage"] = {"include": True}
         if reasoning:
@@ -209,8 +216,10 @@ async def _single_completion(
         raise RuntimeError("empty choices")
 
     choice = choices[0]
-    raw_content = ((choice.get("message") or {}).get("content")) or ""
+    msg_obj = choice.get("message") or {}
+    raw_content = msg_obj.get("content") or ""
     cleaned_content, _ = strip_think_tags(raw_content)
+    tool_calls = msg_obj.get("tool_calls") or []
     finish_reason = str(choice.get("finish_reason") or "stop")
     usage = data.get("usage") or {}
     cost = usage.get("cost")
@@ -229,12 +238,13 @@ async def _single_completion(
         cost_usd=float(cost or 0.0) if ptype == "openrouter" else 0.0,
         finish_reason=finish_reason,
         reasoning_tokens=reasoning_tokens,
+        tool_calls=tool_calls,
     )
 
 
 async def chat_completion(
     *,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     primary_model: str,
     fallback_models: list[str] | None = None,
     providers_cfg: dict[str, dict[str, Any]] | None = None,
@@ -242,6 +252,8 @@ async def chat_completion(
     temperature: float = 0.15,
     max_tokens: int = 8192,
     reasoning: dict[str, Any] | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    tool_choice: Any = None,
     timeout_seconds: float = 120.0,
 ) -> CompletionResult:
     """Route chat completion across OpenRouter and local AI providers with local_only privacy enforcement."""
@@ -272,8 +284,14 @@ async def chat_completion(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 reasoning=reasoning if ptype == "openrouter" else None,
+                tools=tools,
+                tool_choice=tool_choice,
                 timeout_seconds=timeout_seconds,
             )
+            # If the model returned tool_calls, that's a valid step even with empty text content
+            if res.tool_calls:
+                return res
+
             # Empty-output / reasoning-starvation auto-recovery
             reasoning_starved = (
                 res.finish_reason == "length"
@@ -295,10 +313,16 @@ async def chat_completion(
                         temperature=temperature,
                         max_tokens=max_tokens,
                         reasoning={"effort": "none", "exclude": True},
+                        tools=tools,
+                        tool_choice=tool_choice,
                         timeout_seconds=timeout_seconds,
                     )
-                    if retry_res.content.strip() and not (
-                        retry_res.finish_reason == "length" and len(retry_res.content.strip()) < 80
+                    if retry_res.tool_calls or (
+                        retry_res.content.strip()
+                        and not (
+                            retry_res.finish_reason == "length"
+                            and len(retry_res.content.strip()) < 80
+                        )
                     ):
                         return retry_res
                 errors.append(

@@ -2,6 +2,14 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.6.0] - 2026-12-14
+### Added
+- **Gated Agentic Toolkit (`worker_run_agent`, `worker_list_capabilities`, `POST /api/v1/agent_step`):**
+  - **Downstream MCP Orchestration (`client/anvil_mcp/downstream.py`):** Connects on-demand to explicitly allowlisted Stdio or Streamable-HTTP MCP servers from `mcp_config.json` with optional `allowed_tools` filtering and hard self-recursion blocking.
+  - **Installed Skill Injection (`client/anvil_mcp/agent_tools.py`):** Loads requested `SKILL.md` files into the worker system prompt at zero frontier context cost.
+  - **SSRF-Safe Web Research (`web_search`, `web_fetch`):** Zero-API-key DuckDuckGo search + HTML-to-text fetch blocking `localhost`, RFC1918, Tailscale CGNAT (`100.64.0.0/10`), and metadata IPs.
+  - **Sandboxed FS, Diff-First Staging & Allowlisted Shell:** `fs_list`, `fs_search`, `fs_read`, `fs_stage_write`, and `shell_run` (`shell=False`, explicit `allowed_commands` prefixes, metacharacter guard, `30s` timeout), returning a full audit `trace` and `staged_jobs` to the primary agent.
+
 ## [0.5.0] - 2026-12-14
 ### Added
 - **1-Prompt AI Installer (`INSTALL_FOR_AI.md`, `scripts/setup.py`):** Added an AI-agent installation playbook with a 5-question setup questionnaire and `--non-interactive` / `--json` CLI flags on `scripts/setup.py`.

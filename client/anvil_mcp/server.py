@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import hashlib
 import json
@@ -17,6 +18,12 @@ try:
     from mcp.server.mcpserver import MCPServer as FastMCP
 except ImportError:
     from mcp.server.fastmcp import FastMCP
+
+try:
+    from . import agent_tools, downstream
+except ImportError:
+    import agent_tools  # type: ignore[no-redef]
+    import downstream  # type: ignore[no-redef]
 
 mcp = FastMCP("anvil-mcp")
 
@@ -761,6 +768,206 @@ async def worker_configure(
 
     data["active_route"] = route
     return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def worker_list_capabilities(project_root: str = "") -> str:
+    """List installed local skills and configured downstream MCP servers available to worker_run_agent."""
+    return json.dumps(
+        {
+            "skills": agent_tools.list_installed_skills(project_root),
+            "mcp_servers": downstream.list_downstream_servers(),
+            "builtin_powers": {
+                "enable_fs": "Sandboxed fs_list, fs_search, fs_read (default True when project_root set)",
+                "enable_staging": "Diff-first fs_stage_write into .worker_staging/ (opt-in)",
+                "enable_shell": "Allowlisted shell_run with shell=False (opt-in)",
+                "enable_web": "SSRF-safe DuckDuckGo web_search + web_fetch (opt-in)",
+            },
+        },
+        indent=2,
+    )
+
+
+@mcp.tool()
+async def worker_run_agent(
+    task: str,
+    project_id: str = "default",
+    project_root: str = "",
+    tier: str = "scout",
+    skills: list[str] | None = None,
+    mcp_servers: list[str] | None = None,
+    allowed_tools: list[str] | None = None,
+    enable_fs: bool = True,
+    enable_staging: bool = False,
+    enable_shell: bool = False,
+    allowed_commands: list[str] | None = None,
+    enable_web: bool = False,
+    max_steps: int = 8,
+    max_return_chars: int = 3500,
+) -> str:
+    """Run an autonomous, gated tool-using OpenRouter/LocalAI subagent with optional FS, staging, shell, web research, skills, and downstream MCPs."""
+    pid = _sanitize_project_id(project_id, project_root or None)
+    steps_cap = max(1, min(int(max_steps), 20))
+    use_fs = bool(enable_fs and project_root)
+    use_staging = bool(enable_staging and project_root)
+    use_shell = bool(enable_shell and project_root and allowed_commands)
+
+    builtin_tools = agent_tools.get_builtin_tool_schemas(
+        enable_fs=use_fs,
+        enable_staging=use_staging,
+        enable_shell=use_shell,
+        enable_web=enable_web,
+    )
+
+    skill_text = agent_tools.load_skills(skills or [], project_root=project_root)
+    sys_parts = [
+        "You are an autonomous AnvilMCP worker agent. Use the provided tools to gather exact facts, "
+        "verify everything you cite, and return a concise, structured final answer under "
+        f"{max_return_chars} characters. Never invent file paths, line numbers, or tool outputs.",
+    ]
+    if project_root:
+        sys_parts.append(f"Workspace project_id='{pid}', project_root='{project_root}'.")
+    if skill_text:
+        sys_parts.append("Follow these loaded skill instructions:\n" + skill_text)
+
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "\n\n".join(sys_parts)},
+        {"role": "user", "content": task},
+    ]
+
+    trace: list[dict[str, Any]] = []
+    staged_jobs: list[dict[str, Any]] = []
+    total_cost = 0.0
+    total_tokens = 0
+    last_model = ""
+    active_route = ""
+    final_content = ""
+
+    async with downstream.DownstreamMCPHub(
+        mcp_servers or [],
+        allowed_tools=allowed_tools,
+    ) as hub:
+        all_tools = builtin_tools + hub.tool_schemas
+
+        for step_idx in range(1, steps_cap + 1):
+            route, resp = await _request(
+                "POST",
+                "/api/v1/agent_step",
+                json_body={
+                    "project_id": pid,
+                    "tier": tier,
+                    "messages": messages,
+                    "tools": all_tools,
+                    "tool_choice": "auto" if all_tools else None,
+                },
+                timeout=120.0,
+            )
+            active_route = route
+            last_model = resp.get("model") or last_model
+            total_cost += float(resp.get("cost_usd") or 0.0)
+            total_tokens += int(resp.get("tokens") or 0)
+            tool_calls = resp.get("tool_calls") or []
+            content = resp.get("content") or ""
+
+            if not tool_calls:
+                final_content = content
+                break
+
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": content or None,
+                    "tool_calls": tool_calls,
+                }
+            )
+
+            async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+                tc_id = tc.get("id") or ""
+                fn = tc.get("function") or {}
+                t_name = fn.get("name") or ""
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:
+                    parsed_args = {}
+
+                ok = True
+                try:
+                    if hub.has_tool(t_name):
+                        out = await hub.call_tool(t_name, parsed_args, max_chars=4000)
+                    else:
+                        out = await agent_tools.execute_builtin_tool(
+                            t_name,
+                            parsed_args,
+                            project_root=project_root,
+                            project_id=pid,
+                            allowed_commands=allowed_commands or [],
+                            staged_jobs=staged_jobs,
+                        )
+                except Exception as exc:
+                    ok = False
+                    out = json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+
+                trace_item = {
+                    "step": step_idx,
+                    "tool": t_name,
+                    "args_summary": str(parsed_args)[:140],
+                    "ok": ok and ('"error":' not in out[:120]),
+                    "chars": len(out),
+                }
+                tool_msg = {
+                    "role": "tool",
+                    "tool_call_id": tc_id,
+                    "name": t_name,
+                    "content": out[:4000],
+                }
+                return tool_msg, trace_item
+
+            results = await asyncio.gather(*(_exec_one(tc) for tc in tool_calls))
+            for tool_msg, trace_item in results:
+                messages.append(tool_msg)
+                trace.append(trace_item)
+
+            if step_idx == steps_cap:
+                # One final synthesis turn without tools so the model summarizes findings
+                _, final_resp = await _request(
+                    "POST",
+                    "/api/v1/agent_step",
+                    json_body={
+                        "project_id": pid,
+                        "tier": tier,
+                        "messages": messages + [
+                            {"role": "user", "content": "Max steps reached. Provide your concise final summary now."}
+                        ],
+                        "tools": [],
+                    },
+                    timeout=120.0,
+                )
+                total_cost += float(final_resp.get("cost_usd") or 0.0)
+                total_tokens += int(final_resp.get("tokens") or 0)
+                final_content = final_resp.get("content") or ""
+
+        conn_errors = list(hub.connection_errors)
+
+    truncated = len(final_content) > max_return_chars
+    answer = final_content[:max_return_chars] + ("... [truncated]" if truncated else "")
+
+    out_payload: dict[str, Any] = {
+        "project_id": pid,
+        "tier": tier,
+        "model": last_model,
+        "active_route": active_route,
+        "steps": len({t["step"] for t in trace}) + 1 if trace else 1,
+        "total_tokens": total_tokens,
+        "total_cost_usd": round(total_cost, 6),
+        "staged_jobs": staged_jobs,
+        "trace": trace,
+        "truncated": truncated,
+        "answer": answer,
+    }
+    if conn_errors:
+        out_payload["downstream_errors"] = conn_errors
+    return json.dumps(out_payload, indent=2)
 
 
 def main() -> None:

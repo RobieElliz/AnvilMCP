@@ -1133,3 +1133,62 @@ async def ask_worker(req: AskRequest) -> dict[str, Any]:
     if result.finish_reason == "length":
         ask_resp["warning"] = "Model hit max_tokens ceiling; output may be incomplete."
     return ask_resp
+
+
+class AgentStepRequest(BaseModel):
+    project_id: str = "default"
+    tier: str = "scout"
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]] = Field(default_factory=list)
+    tool_choice: Any = "auto"
+    max_tokens: int | None = None
+
+
+@app.post("/api/v1/agent_step", dependencies=[Depends(verify_bearer_token)])
+async def agent_step(req: AgentStepRequest) -> dict[str, Any]:
+    pid = sanitize_project_id(req.project_id)
+    tier_cfg = cfg.get_tier(req.tier)
+    max_toks = int(req.max_tokens or tier_cfg.get("max_tokens", 12288))
+
+    try:
+        result = await chat_completion(
+            messages=req.messages,
+            primary_model=tier_cfg["primary"],
+            fallback_models=tier_cfg.get("fallback", []),
+            providers_cfg=cfg.providers,
+            local_only=bool(tier_cfg.get("local_only", False)),
+            temperature=float(tier_cfg.get("temperature", 0.15)),
+            max_tokens=max_toks,
+            reasoning=tier_cfg.get("reasoning"),
+            tools=req.tools or None,
+            tool_choice=req.tool_choice if req.tools else None,
+        )
+    except Exception as exc:
+        raise _handle_openrouter_exception(exc) from exc
+
+    db.record_spend(
+        project_id=pid,
+        endpoint="/api/v1/agent_step",
+        tier=req.tier,
+        provider=result.provider,
+        model=result.model,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+        reasoning_tokens=result.reasoning_tokens,
+        total_tokens=result.total_tokens,
+        cost_usd=result.cost_usd,
+        finish_reason=result.finish_reason,
+    )
+
+    return {
+        "done": not bool(result.tool_calls),
+        "content": result.content,
+        "tool_calls": result.tool_calls,
+        "finish_reason": result.finish_reason,
+        "provider": result.provider,
+        "model": result.model,
+        "tokens": result.total_tokens,
+        "completion_tokens": result.completion_tokens,
+        "reasoning_tokens": result.reasoning_tokens,
+        "cost_usd": result.cost_usd,
+    }

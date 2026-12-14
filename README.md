@@ -177,6 +177,17 @@ AnvilMCP ships with a progressive-disclosure **Partner Skill** that teaches your
 | `worker_apply_staged` | Apply a verified `job_id` after SHA-256 drift check + automatic backup |
 | `worker_ask` | Low-cost stateless prompt/triage tagged to a `project_id` |
 | `worker_configure` | Inspect or safely update tiers, local/cloud providers, or starter presets (`get \| set_tier \| delete_tier \| set_provider \| apply_preset`) |
+| `worker_list_capabilities` | List installed local skills and configured downstream MCP servers available to `worker_run_agent` |
+| `worker_run_agent` | Run a gated, multi-step tool-using subagent with opt-in FS, diff-first staging, allowlisted shell, SSRF-safe web research, installed skills, and downstream MCPs |
+
+### Gated Agentic Toolkit (`worker_run_agent`)
+When you want AnvilMCP to act autonomously (e.g., **explore a repo → research docs online → call a downstream MCP like `jlcpcb` → stage edits → run unit tests**), `worker_run_agent` exposes 6 opt-in powers, all gated by your primary agent and returned with a full step-by-step `trace`:
+- **Sandboxed FS (`enable_fs=True`):** `fs_list`, `fs_search`, `fs_read` (secret/binary denylist enforced).
+- **Diff-First Staging (`enable_staging=False`):** `fs_stage_write` writes only to `.worker_staging/`.
+- **Allowlisted Shell (`enable_shell=False`):** `shell_run` requires explicit `allowed_commands` prefixes (`shell=False`, `30s` timeout, metacharacters blocked).
+- **Web Research (`enable_web=False`):** `web_search` + `web_fetch` with SSRF protection (blocks `localhost`, RFC1918, Tailscale CGNAT `100.64.0.0/10`, metadata IPs).
+- **Installed Skills (`skills=[...]`):** Loads `SKILL.md` directly into the worker at zero frontier context cost.
+- **Downstream MCPs (`mcp_servers=[...]`, `allowed_tools=[...]`):** Connects on-demand to other servers in `mcp_config.json` (self-recursion hard-blocked).
 
 ---
 
