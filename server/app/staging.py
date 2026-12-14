@@ -11,14 +11,25 @@ from .db import sha256_text
 from .security import sanitize_project_id
 
 _FENCE_RE = re.compile(r"^```[a-zA-Z0-9_+-]*\n(.*?)\n```\s*$", re.DOTALL)
+_LEADING_PROSE_FENCE_RE = re.compile(
+    r"^.{0,300}?\n```[a-zA-Z0-9_+-]*\r?\n(.*?)\r?\n```\s*$",
+    re.DOTALL,
+)
+_UNCLOSED_FENCE_RE = re.compile(r"^.{0,300}?```[a-zA-Z0-9_+-]*\r?\n(.*)$", re.DOTALL)
 
 
 def extract_file_content(raw_output: str) -> str:
-    """Strip outer markdown code fences if an LLM wrapped the file output."""
+    """Strip outer markdown code fences (including brief leading chatter) from LLM file output."""
     text = raw_output.strip("\r\n")
     m = _FENCE_RE.match(text)
     if m:
         return m.group(1) + "\n"
+    m2 = _LEADING_PROSE_FENCE_RE.match(text)
+    if m2:
+        return m2.group(1) + "\n"
+    m3 = _UNCLOSED_FENCE_RE.match(text)
+    if m3:
+        return m3.group(1).rstrip("\r\n") + "\n"
     if not raw_output.endswith("\n") and raw_output:
         return raw_output + "\n"
     return raw_output

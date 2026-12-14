@@ -275,8 +275,16 @@ async def chat_completion(
                 timeout_seconds=timeout_seconds,
             )
             # Empty-output / reasoning-starvation auto-recovery
-            if not res.content.strip() or (
-                res.finish_reason == "length" and len(res.content.strip()) < 80
+            reasoning_starved = (
+                res.finish_reason == "length"
+                and res.reasoning_tokens > 0
+                and res.completion_tokens > 0
+                and res.reasoning_tokens >= (res.completion_tokens * 0.5)
+            )
+            if (
+                not res.content.strip()
+                or (res.finish_reason == "length" and len(res.content.strip()) < 80)
+                or reasoning_starved
             ):
                 if ptype == "openrouter" and (reasoning or {}).get("effort") != "none":
                     retry_res = await _single_completion(

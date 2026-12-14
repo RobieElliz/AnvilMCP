@@ -2,6 +2,13 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.4.1] - 2026-12-14
+### Fixed & Improved
+- **Generous Tier `max_tokens` Headroom (`models.yaml`):** Raised `scout` (`12288`), `coder` (`32768`, keeping `reasoning.effort: "medium"`), and `writer` (`24576`) so reasoning models have plenty of room for large single-file outputs.
+- **Reasoning-Starvation Auto-Recovery (`providers.py`):** Automatically retries with `reasoning.effort: "none"` if `finish_reason == "length"` and reasoning tokens consumed >=50% of completion tokens.
+- **Draft & Revise Telemetry (`main.py`):** Exposes `provider`, `finish_reason`, `completion_tokens`, `reasoning_tokens`, and truncation `warning` on `/api/v1/draft` and `/api/v1/revise`.
+- **Resilient Fence Extraction (`staging.py`):** Strips leading chatter before fenced code blocks (including unclosed fences).
+
 ## [0.4.0] - 2026-12-14
 ### Added
 - **Local AI Multi-Provider Support (`server/app/providers.py`, `models.yaml`):**

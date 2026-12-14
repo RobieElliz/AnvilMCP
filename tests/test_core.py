@@ -143,6 +143,13 @@ class TestStaging(unittest.TestCase):
         self.assertEqual(stats["removed"], 1)
         self.assertIn("+    return a + b", diff_text)
 
+    def test_fence_strip_with_leading_chatter(self) -> None:
+        raw_closed = "Here is the complete file:\n```html\n<html><body>hi</body></html>\n```\n"
+        self.assertEqual(extract_file_content(raw_closed), "<html><body>hi</body></html>\n")
+
+        raw_unclosed = "Sure, here it is:\n```python\nprint('hello')\n"
+        self.assertEqual(extract_file_content(raw_unclosed), "print('hello')\n")
+
     def test_staging_store_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = StagingStore(tmp)

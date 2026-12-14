@@ -593,21 +593,30 @@ async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
     )
 
     capped_diff, diff_truncated = _truncate(diff_text, req.max_diff_chars)
-    return {
+    draft_resp: dict[str, Any] = {
         "job_id": job_id,
         "project_id": pid,
         "target": req.target,
         "file_path": req.file_path,
         "base_sha256": base_sha,
         "status": "staged",
+        "provider": result.provider,
         "model": result.model,
+        "finish_reason": result.finish_reason,
         "tokens": result.total_tokens,
+        "completion_tokens": result.completion_tokens,
+        "reasoning_tokens": result.reasoning_tokens,
         "cost_usd": result.cost_usd,
         "diff_stats": diff_stats,
         "diff_truncated": diff_truncated,
         "diff": capped_diff,
         "staged_content": staged_content,
     }
+    if result.finish_reason == "length":
+        draft_resp["warning"] = (
+            "Model hit max_tokens ceiling; staged file may be truncated. Check diff or raise tier max_tokens."
+        )
+    return draft_resp
 
 
 @app.post("/api/v1/draft", dependencies=[Depends(verify_bearer_token)])
@@ -723,19 +732,28 @@ async def revise_staged(req: ReviseRequest) -> dict[str, Any]:
     )
 
     capped_diff, diff_truncated = _truncate(diff_text, req.max_diff_chars)
-    return {
+    rev_resp: dict[str, Any] = {
         "job_id": job["job_id"],
         "project_id": job["project_id"],
         "file_path": job["file_path"],
         "base_sha256": job["base_sha256"],
         "status": "revised",
+        "provider": result.provider,
         "model": result.model,
+        "finish_reason": result.finish_reason,
+        "completion_tokens": result.completion_tokens,
+        "reasoning_tokens": result.reasoning_tokens,
         "cost_usd": result.cost_usd,
         "diff_stats": diff_stats,
         "diff_truncated": diff_truncated,
         "diff_from_prev_draft": capped_diff,
         "staged_content": new_staged,
     }
+    if result.finish_reason == "length":
+        rev_resp["warning"] = (
+            "Model hit max_tokens ceiling; revised file may be truncated."
+        )
+    return rev_resp
 
 
 @app.post("/api/v1/apply", dependencies=[Depends(verify_bearer_token)])

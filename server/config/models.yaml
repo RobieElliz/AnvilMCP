@@ -30,7 +30,7 @@ tiers:
       - "deepseek/deepseek-v4.1-flash"
       - "qwen/qwen3.8-flash"
     temperature: 0.1
-    max_tokens: 8192
+    max_tokens: 12288
     reasoning:
       effort: "low"
       exclude: true
@@ -41,7 +41,7 @@ tiers:
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.15
-    max_tokens: 16384
+    max_tokens: 32768
     reasoning:
       effort: "medium"
       exclude: true
@@ -52,7 +52,7 @@ tiers:
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.25
-    max_tokens: 12288
+    max_tokens: 24576
     reasoning:
       effort: "low"
       exclude: true
