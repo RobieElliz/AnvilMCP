@@ -60,6 +60,7 @@ class WorkerDB:
                     project_id TEXT NOT NULL,
                     endpoint TEXT NOT NULL,
                     tier TEXT NOT NULL,
+                    provider TEXT NOT NULL DEFAULT 'openrouter',
                     model TEXT NOT NULL,
                     prompt_tokens INTEGER NOT NULL DEFAULT 0,
                     completion_tokens INTEGER NOT NULL DEFAULT 0,
@@ -99,6 +100,8 @@ class WorkerDB:
                 conn.execute("ALTER TABLE spend_ledger ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0")
             if "finish_reason" not in cols:
                 conn.execute("ALTER TABLE spend_ledger ADD COLUMN finish_reason TEXT NOT NULL DEFAULT 'stop'")
+            if "provider" not in cols:
+                conn.execute("ALTER TABLE spend_ledger ADD COLUMN provider TEXT NOT NULL DEFAULT 'openrouter'")
             # Auto-purge any poisoned empty scan_cache rows
             conn.execute("DELETE FROM scan_cache WHERE TRIM(response_text) = ''")
 
@@ -183,6 +186,7 @@ class WorkerDB:
         endpoint: str,
         tier: str,
         model: str,
+        provider: str = "openrouter",
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
         reasoning_tokens: int = 0,
@@ -197,15 +201,16 @@ class WorkerDB:
             conn.execute(
                 """
                 INSERT INTO spend_ledger (
-                    project_id, endpoint, tier, model, prompt_tokens, completion_tokens,
+                    project_id, endpoint, tier, provider, model, prompt_tokens, completion_tokens,
                     reasoning_tokens, total_tokens, cost_usd, cache_hit, saved_usd,
                     finish_reason, job_id, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
                     endpoint,
                     tier,
+                    provider,
                     model,
                     int(prompt_tokens),
                     int(completion_tokens),
@@ -310,6 +315,22 @@ class WorkerDB:
                 ).fetchall()
             ]
 
+            by_provider = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT provider,
+                           COUNT(*) AS calls,
+                           SUM(total_tokens) AS total_tokens,
+                           ROUND(SUM(cost_usd), 6) AS cost_usd
+                    FROM spend_ledger {where}
+                    GROUP BY provider
+                    ORDER BY calls DESC
+                    """,
+                    params,
+                ).fetchall()
+            ]
+
             cache_row = conn.execute(
                 "SELECT COUNT(*) AS entries, COALESCE(SUM(hit_count), 0) AS total_hits FROM scan_cache"
             ).fetchone()
@@ -335,7 +356,35 @@ class WorkerDB:
             "by_project": by_project,
             "by_tier": by_tier,
             "by_model": by_model,
+            "by_provider": by_provider,
         }
+
+    def list_staged_jobs(self, limit: int = 25, project_id: str | None = None) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            if project_id:
+                rows = conn.execute(
+                    """
+                    SELECT job_id, project_id, target, file_path, status, tier, model,
+                           cost_usd, diff_text, created_at, updated_at
+                    FROM staged_jobs
+                    WHERE project_id = ?
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (project_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT job_id, project_id, target, file_path, status, tier, model,
+                           cost_usd, diff_text, created_at, updated_at
+                    FROM staged_jobs
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
+            return [dict(r) for r in rows]
 
     def save_staged_job(
         self,

@@ -40,6 +40,24 @@ Measured on a live multi-file repository cleanup + parallel refactor:
 
 **Total for full audit + 3-file parallel refactor:** **`$0.00977` (< 1¢)**.
 
+### 3-Mode Flexibility (Local `$0` vs OpenRouter `<1¢` vs Hybrid)
+
+| Mode | Provider | Cost | Best For |
+| :--- | :--- | :--- | :--- |
+| **100% Local AI** | Ollama, LM Studio, `llama.cpp`, vLLM (`private` tier, `local_only: true`) | **`$0.00`** | Zero API key, offline/private codebases, local GPU/Apple Silicon |
+| **OpenRouter Cloud** | `scout` (`qwen4-35b-a3b`), `coder`/`writer` (`deepseek-v4.1-flash-1017`) | **`< 1¢`** | Zero local GPU needed, 1M context, fast parallel `worker_batch_draft` |
+| **Hybrid (`local-scout`)** | Local GPU first (`3s` timeout) → OpenRouter fallback | **`$0.00` / `<1¢`** | Uses your desktop/Mac GPU when awake; fails over seamlessly when asleep |
+
+---
+
+## Embedded Web Dashboard
+
+AnvilMCP serves a zero-build dark-mode dashboard at **`http://127.0.0.1:8787/`** (protected by your `ANVIL_API_TOKEN`) featuring live OpenRouter balance & cache savings, provider health pills, a syntax-colored **Staged Diffs Inspector**, and 1-click **Copy MCP Config** tabs:
+
+<p align="center">
+  <img src="assets/dashboard-preview.png" alt="AnvilMCP Embedded Web Dashboard" width="900" />
+</p>
+
 ---
 
 ## Key Features
@@ -55,26 +73,25 @@ Measured on a live multi-file repository cleanup + parallel refactor:
 
 ## Quickstart (3 Steps)
 
-### 1. Start the Backend (`server/`)
+### 1. Run Setup Wizard & Start the Backend (`server/`)
 
 ```bash
 git clone https://github.com/RobieElliz/AnvilMCP.git
-cd AnvilMCP/server
-cp .env.example .env
+cd AnvilMCP
+python scripts/setup.py
 ```
 
-Edit `server/.env` and set:
-- `OPENROUTER_API_KEY` — your OpenRouter key
-- `ANVIL_API_TOKEN` — a strong random bearer token (e.g., `openssl rand -hex 32`)
+The interactive wizard lets you pick **OpenRouter**, **Ollama (`$0.00`)**, **LM Studio (`$0.00`)**, or **Hybrid**, generates a secure `ANVIL_API_TOKEN`, writes `server/.env`, and prints your ready-to-paste MCP config.
 
 Start the container:
 
 ```bash
+cd server
 docker compose up -d --build
 curl http://127.0.0.1:8787/health
 ```
 
-*(Optional)* Edit `server/config/models.yaml` to customize your `scout`, `coder`, and `writer` OpenRouter models, or copy `server/config/targets.example.yaml` to `server/config/targets.yaml` for remote Tailscale/LAN SSH scanning.
+Then open **`http://127.0.0.1:8787/`** for the Web Dashboard. *(Optional: edit `server/config/models.yaml` to customize models or `num_ctx`, or copy `server/config/targets.example.yaml` to `server/config/targets.yaml` for remote Tailscale/LAN SSH scanning.)*
 
 ### 2. Install the Local MCP Client (`client/`)
 

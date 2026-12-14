@@ -27,7 +27,7 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 
 | Task Type | Route | Why |
 | :--- | :--- | :--- |
-| Reading >3 unfamiliar files, repo mapping, log/config audits | **Delegate → `scout`** | Keeps raw file contents out of primary context; SHA-256 cached (`$0.00` repeats). |
+| Reading >3 unfamiliar files, repo mapping, log/config audits | **Delegate → `scout`** (or `local-scout` / `private`) | Keeps raw file contents out of primary context; SHA-256 cached (`$0.00` repeats). Use `private` (`local_only: true`) for strict offline privacy. |
 | Multi-repo or inter-project contract/drift comparison | **Delegate → `worker_compare_projects`** | Isolates per-project scopes while comparing interfaces cleanly. |
 | New modules/scripts >40 lines, unit tests, repetitive refactors | **Delegate → `coder`** (`worker_draft` / `worker_batch_draft`) | Saves frontier output tokens; produces diff-first staged files + syntax check. |
 | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, docstrings | **Delegate → `writer`** | High-volume prose/markdown drafted cheaply for fast diff review. |

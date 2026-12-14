@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AnvilMCP — Dashboard</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-2: #0b1220;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --amber: #f97316;
+    --cyan: #38bdf8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.92);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+  .brand span.sub { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card-2); color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok { color: #bbf7d0; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
+  .pill.ok .dot { background: var(--green); }
+  .pill.demo { color: #bae6fd; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.12); }
+  .pill.demo .dot { background: var(--cyan); }
+  .pill.off { color: #fecaca; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
+  .pill.off .dot { background: var(--red); }
+  .btn {
+    cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+  }
+  .btn:hover { background: #273449; }
+  .btn.primary { background: var(--amber); border-color: var(--amber); color: #0f172a; }
+  .btn.primary:hover { background: #fb923c; }
+
+  .container {
+    max-width: 1280px; margin: 0 auto; padding: 20px 24px;
+    display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; min-width: 0;
+  }
+  .span-12 { grid-column: span 12; }
+  .span-6 { grid-column: span 6; }
+  .span-5 { grid-column: span 5; }
+  .span-7 { grid-column: span 7; }
+  @media (max-width: 960px) { .span-6, .span-5, .span-7 { grid-column: span 12; } }
+
+  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  h2 small { color: var(--muted); font-weight: 500; font-size: 12px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .kpi .label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; color: var(--text); }
+  .kpi .sub { font-size: 12px; color: var(--cyan); margin-top: 2px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(51,65,85,0.6); }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; }
+  code { font-family: var(--mono); font-size: 12px; color: var(--cyan); }
+
+  .providers-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+  .prov-box {
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .prov-name { font-weight: 600; font-size: 13px; }
+  .prov-url { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  .jobs-split { display: grid; grid-template-columns: 280px 1fr; gap: 12px; }
+  @media (max-width: 800px) { .jobs-split { grid-template-columns: 1fr; } }
+  .job-list { display: flex; flex-direction: column; gap: 6px; max-height: 270px; overflow-y: auto; }
+  .job-item {
+    text-align: left; width: 100%; cursor: pointer;
+    background: var(--card-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; color: var(--text);
+  }
+  .job-item.active { border-color: var(--amber); background: rgba(249,115,22,0.1); }
+  .job-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .job-meta { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+  .diff-box {
+    background: #070b14; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+    max-height: 270px; overflow: auto; white-space: pre; line-height: 1.45;
+  }
+  .diff-add { color: #4ade80; }
+  .diff-del { color: #f87171; }
+  .diff-hdr { color: #38bdf8; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab {
+    cursor: pointer; padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card-2); color: var(--muted);
+  }
+  .tab.active { background: var(--amber); color: #0f172a; border-color: var(--amber); }
+  pre.cfg {
+    margin: 0; background: #070b14; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-family: var(--mono); font-size: 12px; color: #e2e8f0; overflow-x: auto;
+  }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(7,11,20,0.85); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 17px; }
+  .modal p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .modal input {
+    width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card-2); color: var(--text); font-family: var(--mono); font-size: 13px; margin-bottom: 12px;
+  }
+  .err { color: var(--red); font-size: 12px; margin-bottom: 8px; min-height: 16px; }
+</style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 200 200" aria-hidden="true">
+        <rect x="8" y="8" width="184" height="184" rx="36" fill="#0f172a" stroke="#334155" stroke-width="6"/>
+        <polygon points="72,56 76,68 88,72 76,76 72,88 68,76 56,72 68,68" fill="#fbbf24"/>
+        <path d="M32 96 L154 96 C166 96 172 104 162 112 L138 118 L58 118 C46 112 36 105 32 96 Z" fill="#e2e8f0"/>
+        <path d="M68 118 L132 118 L122 142 L78 142 Z" fill="#94a3b8"/>
+        <path d="M52 142 L148 142 L158 162 L42 162 Z" fill="#64748b"/>
+      </svg>
+      <span>AnvilMCP</span>
+      <span class="sub">Subagent Control &amp; Spend</span>
+    </div>
+    <div class="nav-actions">
+      <span id="conn-pill" class="pill"><span class="dot"></span><span id="conn-text">Connecting...</span></span>
+      <button class="btn" onclick="reloadConfig()">Reload Config</button>
+      <button class="btn" onclick="clearCache()">Clear Cache</button>
+      <button class="btn" onclick="logout()">Logout</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="card span-12">
+      <h2>Spend &amp; Cache Savings <small id="window-label">Last 30 days</small></h2>
+      <div class="kpis">
+        <div class="kpi"><div class="label">OpenRouter Balance</div><div class="val" id="kpi-balance">—</div><div class="sub" id="kpi-credits-sub">Prepaid credits</div></div>
+        <div class="kpi"><div class="label">Today Spend</div><div class="val" id="kpi-today">$0.00</div><div class="sub" id="kpi-calls-sub">0 calls</div></div>
+        <div class="kpi"><div class="label">30d Spend</div><div class="val" id="kpi-30d">$0.00</div><div class="sub" id="kpi-local-sub">0 local ($0.00) calls</div></div>
+        <div class="kpi"><div class="label">Cache Savings</div><div class="val" id="kpi-saved">$0.00</div><div class="sub" id="kpi-hits-sub">0 SHA-256 hits</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;">
+        <div>
+          <table><thead><tr><th>Project</th><th>Calls</th><th>Hits</th><th>Tokens</th><th>Cost</th></tr></thead><tbody id="tbl-projects"></tbody></table>
+        </div>
+        <div>
+          <table><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody id="tbl-providers"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card span-5">
+      <h2>Providers &amp; Model Tiers <small>Hybrid routing</small></h2>
+      <div class="providers-grid" id="providers-grid"></div>
+      <table><thead><tr><th>Tier</th><th>Primary</th><th>Privacy</th></tr></thead><tbody id="tbl-tiers"></tbody></table>
+    </section>
+
+    <section class="card span-7">
+      <h2>Staged Diffs Inspector <small>Diff-first safety</small></h2>
+      <div class="jobs-split">
+        <div class="job-list" id="job-list"></div>
+        <div class="diff-box" id="diff-box">Select a staged job to inspect its unified diff.</div>
+      </div>
+    </section>
+
+    <section class="card span-12">
+      <h2>
+        <span>Copy MCP Config</span>
+        <button class="btn primary" onclick="copyConfig()">Copy JSON</button>
+      </h2>
+      <div class="tabs" id="cfg-tabs">
+        <button class="tab active" data-client="agy">Antigravity (AGY)</button>
+        <button class="tab" data-client="claude">Claude Code</button>
+        <button class="tab" data-client="cursor">Cursor</button>
+        <button class="tab" data-client="windsurf">Windsurf</button>
+      </div>
+      <pre class="cfg" id="cfg-pre"></pre>
+    </section>
+  </main>
+
+  <div class="modal-bg" id="login-modal">
+    <div class="modal">
+      <h3>Connect to AnvilMCP</h3>
+      <p>Enter your <code>ANVIL_API_TOKEN</code> to view spend, providers, and staged diffs.</p>
+      <div class="err" id="login-err"></div>
+      <input type="password" id="token-input" placeholder="Paste ANVIL_API_TOKEN..." />
+      <button class="btn primary" style="width:100%" onclick="submitToken()">Connect</button>
+    </div>
+  </div>
+
+<script>
+const IS_DEMO = new URLSearchParams(location.search).has('demo');
+let activeClient = 'agy';
+let cachedJobs = [];
+
+const DEMO_DATA = {
+  status: {
+    openrouter_configured: true,
+    providers: {
+      openrouter: { type: 'openrouter', enabled: true, status: 'configured' },
+      ollama: { type: 'ollama', enabled: true, status: 'online', models_count: 2, base_url: 'http://localhost:11434/v1' },
+      lmstudio: { type: 'openai_compatible', enabled: false, status: 'disabled', base_url: 'http://localhost:1234/v1' },
+      localai: { type: 'openai_compatible', enabled: false, status: 'disabled', base_url: 'http://localhost:8080/v1' },
+    },
+    models: {
+      scout: { primary: 'qwen/qwen4-35b-a3b', local_only: false },
+      coder: { primary: 'deepseek/deepseek-v4.1-flash-1017', local_only: false },
+      writer: { primary: 'deepseek/deepseek-v4.1-flash-1017', local_only: false },
+      'local-scout': { primary: 'ollama/qwen3:8b', local_only: false },
+      private: { primary: 'ollama/qwen2.5-coder:14b', local_only: true },
+    }
+  },
+  spend: {
+    openrouter_account: { configured: true, credits: { remaining_usd: 12.40, total_credits_usd: 20.0 } },
+    worker_ledger: {
+      today_cost_usd: 0.009769,
+      totals: { total_calls: 24, cache_hits: 14, total_tokens: 184320, total_cost_usd: 0.0314, estimated_saved_usd: 0.0428 },
+      by_project: [
+        { project_id: 'web-api', calls: 11, cache_hits: 7, total_tokens: 92400, cost_usd: 0.0182 },
+        { project_id: 'cli-tools', calls: 8, cache_hits: 5, total_tokens: 58120, cost_usd: 0.0089 },
+        { project_id: 'docs-site', calls: 5, cache_hits: 2, total_tokens: 33800, cost_usd: 0.0043 },
+      ],
+      by_provider: [
+        { provider: 'openrouter', calls: 16, total_tokens: 132100, cost_usd: 0.0314 },
+        { provider: 'ollama', calls: 8, total_tokens: 52220, cost_usd: 0.0 },
+      ]
+    }
+  },
+  jobs: [
+    {
+      job_id: 'a91f3c04e21b', project_id: 'web-api', file_path: 'tests/test_auth.py',
+      status: 'staged', model: 'deepseek/deepseek-v4.1-flash-1017', cost_usd: 0.0024,
+      diff_text: '--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n@@ -1,4 +1,9 @@\n+import pytest\n from app.auth import verify_token\n \n def test_valid_bearer():\n-    pass\n+    assert verify_token("Bearer valid-token") is True\n+\n+def test_rejects_expired():\n+    with pytest.raises(PermissionError):\n+        verify_token("Bearer expired")'
+    },
+    {
+      job_id: '7d42e108b90c', project_id: 'cli-tools', file_path: 'src/retry.py',
+      status: 'applied', model: 'ollama/qwen2.5-coder:14b', cost_usd: 0.0,
+      diff_text: '--- a/src/retry.py\n+++ b/src/retry.py\n@@ -10,3 +10,6 @@\n def backoff(attempt: int) -> float:\n-    return 1.0\n+    return min(0.5 * (2 ** attempt), 8.0)'
+    }
+  ]
+};
+
+function getToken() { return sessionStorage.getItem('anvil_token') || ''; }
+
+async function apiFetch(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  });
+  if (res.status === 401) { openLogin('Invalid or missing token.'); throw new Error('Unauthorized'); }
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function openLogin(msg = '') {
+  document.getElementById('login-err').textContent = msg;
+  document.getElementById('login-modal').classList.add('open');
+}
+
+async function submitToken() {
+  const val = document.getElementById('token-input').value.trim();
+  if (!val) return;
+  sessionStorage.setItem('anvil_token', val);
+  try {
+    await loadAll();
+    document.getElementById('login-modal').classList.remove('open');
+  } catch (e) {
+    sessionStorage.removeItem('anvil_token');
+  }
+}
+
+function logout() {
+  sessionStorage.removeItem('anvil_token');
+  if (!IS_DEMO) openLogin();
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderAll(status, spend, jobs) {
+  const pill = document.getElementById('conn-pill');
+  const txt = document.getElementById('conn-text');
+  pill.className = 'pill ' + (IS_DEMO ? 'demo' : 'ok');
+  txt.textContent = IS_DEMO ? 'Demo Preview' : 'Connected';
+
+  const acct = spend.openrouter_account || {};
+  const credits = acct.credits || {};
+  const ledger = spend.worker_ledger || {};
+  const totals = ledger.totals || {};
+
+  document.getElementById('kpi-balance').textContent =
+    typeof credits.remaining_usd === 'number' ? '$' + credits.remaining_usd.toFixed(2) : (acct.configured ? 'N/A' : 'Local Only');
+  document.getElementById('kpi-credits-sub').textContent =
+    typeof credits.total_credits_usd === 'number' ? `of $${credits.total_credits_usd.toFixed(2)} total` : 'OpenRouter optional';
+  document.getElementById('kpi-today').textContent = '$' + Number(ledger.today_cost_usd || 0).toFixed(4);
+  document.getElementById('kpi-calls-sub').textContent = `${totals.total_calls || 0} total calls`;
+  document.getElementById('kpi-30d').textContent = '$' + Number(totals.total_cost_usd || 0).toFixed(4);
+  const localCalls = (ledger.by_provider || []).filter(p => p.provider !== 'openrouter').reduce((a, b) => a + (b.calls || 0), 0);
+  document.getElementById('kpi-local-sub').textContent = `${localCalls} local ($0.00) calls`;
+  document.getElementById('kpi-saved').textContent = '$' + Number(totals.estimated_saved_usd || 0).toFixed(4);
+  document.getElementById('kpi-hits-sub').textContent = `${totals.cache_hits || 0} SHA-256 hits`;
+
+  document.getElementById('tbl-projects').innerHTML = (ledger.by_project || []).map(p =>
+    `<tr><td><code>${esc(p.project_id)}</code></td><td>${p.calls}</td><td>${p.cache_hits}</td><td>${(p.total_tokens||0).toLocaleString()}</td><td>$${Number(p.cost_usd||0).toFixed(4)}</td></tr>`
+  ).join('') || '<tr><td colspan="5" style="color:var(--muted)">No calls recorded yet.</td></tr>';
+
+  document.getElementById('tbl-providers').innerHTML = (ledger.by_provider || []).map(p =>
+    `<tr><td><code>${esc(p.provider)}</code></td><td>${p.calls}</td><td>${(p.total_tokens||0).toLocaleString()}</td><td>$${Number(p.cost_usd||0).toFixed(4)}</td></tr>`
+  ).join('') || '<tr><td colspan="4" style="color:var(--muted)">No provider usage yet.</td></tr>';
+
+  const provs = status.providers || {};
+  document.getElementById('providers-grid').innerHTML = Object.entries(provs).map(([name, info]) => {
+    const st = info.status || 'unknown';
+    const cls = (st === 'online' || st === 'configured') ? 'ok' : (st === 'offline' ? 'off' : '');
+    const extra = info.models_count ? ` (${info.models_count})` : '';
+    return `<div class="prov-box"><div><div class="prov-name">${esc(name)}</div><div class="prov-url">${esc(info.type || '')}</div></div><span class="pill ${cls}"><span class="dot"></span>${esc(st)}${extra}</span></div>`;
+  }).join('');
+
+  const tiers = status.models || {};
+  document.getElementById('tbl-tiers').innerHTML = Object.entries(tiers).map(([t, cfg]) =>
+    `<tr><td><code>${esc(t)}</code></td><td><code>${esc(cfg.primary)}</code></td><td>${cfg.local_only ? '<span class="pill ok">local_only</span>' : 'hybrid/cloud'}</td></tr>`
+  ).join('');
+
+  cachedJobs = jobs || [];
+  renderJobs();
+  renderConfig();
+}
+
+function renderJobs() {
+  const list = document.getElementById('job-list');
+  if (!cachedJobs.length) {
+    list.innerHTML = '<div style="color:var(--muted);font-size:12px;">No staged jobs yet.</div>';
+    return;
+  }
+  list.innerHTML = cachedJobs.map((j, i) => `
+    <button class="job-item ${i === 0 ? 'active' : ''}" onclick="selectJob(${i}, this)">
+      <div class="job-top"><span>${esc(j.file_path)}</span><span>${esc(j.status)}</span></div>
+      <div class="job-meta">${esc(j.project_id)} · ${esc(j.model)} · $${Number(j.cost_usd||0).toFixed(4)}</div>
+    </button>
+  `).join('');
+  showDiff(cachedJobs[0]);
+}
+
+function selectJob(idx, btn) {
+  document.querySelectorAll('.job-item').forEach(el => el.classList.remove('active'));
+  btn.classList.add('active');
+  showDiff(cachedJobs[idx]);
+}
+
+function showDiff(job) {
+  const box = document.getElementById('diff-box');
+  if (!job || !job.diff_text) { box.textContent = 'No diff available.'; return; }
+  box.innerHTML = job.diff_text.split('\n').map(ln => {
+    const e = esc(ln);
+    if (ln.startsWith('+++') || ln.startsWith('---') || ln.startsWith('@@')) return `<span class="diff-hdr">${e}</span>`;
+    if (ln.startsWith('+')) return `<span class="diff-add">${e}</span>`;
+    if (ln.startsWith('-')) return `<span class="diff-del">${e}</span>`;
+    return e;
+  }).join('\n');
+}
+
+function renderConfig() {
+  const origin = location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8787';
+  const tok = getToken() || 'YOUR_ANVIL_API_TOKEN';
+  const snippet = {
+    mcpServers: {
+      'anvil-mcp': {
+        command: 'anvil-mcp',
+        args: [],
+        env: { ANVIL_WORKER_URLS: origin, ANVIL_API_TOKEN: tok }
+      }
+    }
+  };
+  document.getElementById('cfg-pre').textContent = JSON.stringify(snippet, null, 2);
+}
+
+function copyConfig() {
+  navigator.clipboard?.writeText(document.getElementById('cfg-pre').textContent);
+}
+
+document.getElementById('cfg-tabs').addEventListener('click', e => {
+  if (!e.target.classList.contains('tab')) return;
+  document.querySelectorAll('#cfg-tabs .tab').forEach(t => t.classList.remove('active'));
+  e.target.classList.add('active');
+  activeClient = e.target.dataset.client;
+  renderConfig();
+});
+
+async function reloadConfig() {
+  if (IS_DEMO) return;
+  await apiFetch('/api/v1/reload', { method: 'POST' });
+  await loadAll();
+}
+
+async function clearCache() {
+  if (IS_DEMO) return;
+  await apiFetch('/api/v1/cache/clear', { method: 'POST' });
+  await loadAll();
+}
+
+async function loadAll() {
+  if (IS_DEMO) {
+    renderAll(DEMO_DATA.status, DEMO_DATA.spend, DEMO_DATA.jobs);
+    return;
+  }
+  const [status, spend, jobsRes] = await Promise.all([
+    apiFetch('/api/v1/status'),
+    apiFetch('/api/v1/spend?days=30'),
+    apiFetch('/api/v1/jobs?limit=25'),
+  ]);
+  renderAll(status, spend, jobsRes.jobs || []);
+}
+
+if (IS_DEMO) {
+  loadAll();
+} else if (!getToken()) {
+  openLogin();
+  renderConfig();
+} else {
+  loadAll().catch(() => {});
+}
+</script>
+</body>
+</html>

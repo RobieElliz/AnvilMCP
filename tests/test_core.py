@@ -11,6 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "server"))
 sys.path.insert(0, str(REPO_ROOT / "client"))
 
 from app.db import WorkerDB, sha256_text  # noqa: E402
+from app.providers import ProviderCallError, chat_completion, parse_model_ref, strip_think_tags  # noqa: E402
 from app.security import is_secret_or_ignored_path, safe_join, sanitize_project_id  # noqa: E402
 from app.staging import StagingStore, compute_unified_diff, extract_file_content  # noqa: E402
 from anvil_mcp.server import _collect_local_files  # noqa: E402
@@ -229,6 +230,78 @@ class TestCacheHygieneAndClientCollection(unittest.TestCase):
             self.assertIn("CHANGELOG.md", skipped)
             big_entry = next(f for f in files if f["path"] == "big.txt")
             self.assertIn("truncated", big_entry["content"])
+
+
+class TestLocalAIProvidersAndWebUI(unittest.TestCase):
+    def test_strip_think_tags_and_parse_model_ref(self) -> None:
+        raw = "<think>internal chain of thought\nline 2</think>\n\nfinal answer"
+        cleaned, stripped = strip_think_tags(raw)
+        self.assertEqual(cleaned, "final answer")
+        self.assertGreater(stripped, 10)
+
+        self.assertEqual(parse_model_ref("ollama/qwen3:8b"), ("ollama", "qwen3:8b"))
+        self.assertEqual(parse_model_ref("lmstudio/qwen2.5-coder"), ("lmstudio", "qwen2.5-coder"))
+        self.assertEqual(parse_model_ref("openrouter/qwen/qwen4-35b-a3b"), ("openrouter", "qwen/qwen4-35b-a3b"))
+        self.assertEqual(parse_model_ref("qwen/qwen4-35b-a3b"), ("openrouter", "qwen/qwen4-35b-a3b"))
+
+    def test_local_only_blocks_openrouter_cloud(self) -> None:
+        import asyncio
+
+        providers = {
+            "openrouter": {"type": "openrouter", "enabled": True, "base_url": "https://openrouter.ai/api/v1"},
+            "ollama": {"type": "ollama", "enabled": False, "base_url": "http://127.0.0.1:11434/v1"},
+        }
+        with self.assertRaises(ProviderCallError) as ctx:
+            asyncio.run(
+                chat_completion(
+                    messages=[{"role": "user", "content": "hi"}],
+                    primary_model="openrouter/qwen/qwen4-35b-a3b",
+                    fallback_models=[],
+                    providers_cfg=providers,
+                    local_only=True,
+                )
+            )
+        self.assertIn("local_only=true", str(ctx.exception))
+
+    def test_by_provider_spend_and_list_jobs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = WorkerDB(Path(tmp) / "worker.db")
+            db.record_spend(
+                project_id="proj-l",
+                endpoint="/api/v1/scan",
+                tier="local-scout",
+                provider="ollama",
+                model="qwen3:8b",
+                total_tokens=500,
+                cost_usd=0.0,
+            )
+            summary = db.get_spend_summary(days=30, project_id="proj-l")
+            self.assertEqual(summary["by_provider"][0]["provider"], "ollama")
+            self.assertEqual(summary["by_provider"][0]["cost_usd"], 0.0)
+
+            db.save_staged_job(
+                job_id="job123",
+                project_id="proj-l",
+                target="local",
+                file_path="a.py",
+                base_sha256="abc",
+                staged_content="x=1\n",
+                diff_text="+x=1",
+                status="staged",
+                tier="coder",
+                model="qwen2.5-coder",
+                cost_usd=0.0,
+            )
+            jobs = db.list_staged_jobs(limit=10, project_id="proj-l")
+            self.assertEqual(len(jobs), 1)
+            self.assertEqual(jobs[0]["job_id"], "job123")
+
+    def test_web_ui_exists(self) -> None:
+        html_path = REPO_ROOT / "server" / "app" / "static" / "index.html"
+        self.assertTrue(html_path.exists())
+        text = html_path.read_text(encoding="utf-8")
+        self.assertIn("AnvilMCP", text)
+        self.assertIn("/api/v1/spend", text)
 
 
 if __name__ == "__main__":

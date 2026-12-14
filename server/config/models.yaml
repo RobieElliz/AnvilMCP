@@ -1,5 +1,27 @@
-# Model tier routing for AnvilMCP
+# Provider & Model Tier Routing for AnvilMCP
 # Hot-reloadable via POST /api/v1/reload without restarting the container.
+
+providers:
+  openrouter:
+    type: openrouter
+    base_url: "https://openrouter.ai/api/v1"
+    enabled: true
+
+  ollama:
+    type: ollama
+    base_url: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}"
+    enabled: false  # Automatically enabled if OLLAMA_BASE_URL is set in .env
+    num_ctx: 32768
+
+  lmstudio:
+    type: openai_compatible
+    base_url: "${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}"
+    enabled: false  # Automatically enabled if LMSTUDIO_BASE_URL is set in .env
+
+  localai:
+    type: openai_compatible
+    base_url: "${LOCAL_AI_BASE_URL:-http://host.docker.internal:8080/v1}"
+    enabled: false  # Automatically enabled if LOCAL_AI_BASE_URL is set in .env
 
 tiers:
   scout:
@@ -35,3 +57,22 @@ tiers:
       effort: "low"
       exclude: true
     description: "Documentation, markdown guides, changelogs, and structured summaries."
+
+  local-scout:
+    primary: "ollama/qwen3:8b"
+    fallback:
+      - "openrouter/qwen/qwen4-35b-a3b"
+    local_only: false
+    max_input_bytes: 80000
+    temperature: 0.1
+    max_tokens: 4096
+    description: "Tries local GPU ($0.00) first; falls back to OpenRouter if local host is offline."
+
+  private:
+    primary: "ollama/qwen2.5-coder:14b"
+    fallback: []
+    local_only: true
+    max_input_bytes: 80000
+    temperature: 0.1
+    max_tokens: 8192
+    description: "Strict offline privacy lock (local_only: true) — never sends data to the cloud."

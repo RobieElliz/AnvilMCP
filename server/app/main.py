@@ -7,15 +7,18 @@ from typing import Any, Literal
 
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .db import WorkerDB, sha256_text
-from .openrouter import (
-    OpenRouterCallError,
-    OpenRouterNotConfiguredError,
+from .providers import (
+    ProviderCallError,
+    ProviderNotConfiguredError,
     chat_completion,
+    check_providers_health,
     fetch_openrouter_account_spend,
     is_openrouter_configured,
+    resolve_providers,
 )
 from .security import is_secret_or_ignored_path, sanitize_project_id, verify_bearer_token
 from .ssh_runner import SSHTargetError, apply_remote_file, collect_remote_files, read_remote_file
@@ -37,13 +40,16 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 class RuntimeConfig:
     def __init__(self, config_dir: Path) -> None:
         self.config_dir = config_dir
+        self.providers: dict[str, dict[str, Any]] = {}
         self.models: dict[str, Any] = {}
         self.targets: dict[str, Any] = {}
         self.projects: dict[str, Any] = {}
         self.reload()
 
     def reload(self) -> None:
-        self.models = _load_yaml(self.config_dir / "models.yaml").get("tiers", {})
+        models_doc = _load_yaml(self.config_dir / "models.yaml")
+        self.providers = resolve_providers(models_doc.get("providers"))
+        self.models = models_doc.get("tiers", {})
         self.targets = _load_yaml(self.config_dir / "targets.yaml").get("targets", {})
         self.projects = _load_yaml(self.config_dir / "projects.yaml").get("projects", {})
 
@@ -156,7 +162,9 @@ def _truncate(text: str, max_chars: int) -> tuple[str, bool]:
 
 
 def _filter_and_pack_files(
-    files: list[FilePayload], default_project_id: str
+    files: list[FilePayload],
+    default_project_id: str,
+    max_input_bytes: int = MAX_INPUT_BYTES,
 ) -> tuple[list[dict[str, str]], list[str]]:
     packed: list[dict[str, str]] = []
     skipped: list[str] = []
@@ -167,8 +175,8 @@ def _filter_and_pack_files(
             skipped.append(f.path)
             continue
         size = len(f.content.encode("utf-8", errors="ignore"))
-        if total_bytes + size > MAX_INPUT_BYTES:
-            skipped.append(f"{f.path} (exceeded MAX_INPUT_BYTES)")
+        if total_bytes + size > max_input_bytes:
+            skipped.append(f"{f.path} (exceeded tier max_input_bytes={max_input_bytes})")
             continue
         total_bytes += size
         pid = sanitize_project_id(f.project_id or default_project_id)
@@ -178,9 +186,9 @@ def _filter_and_pack_files(
 
 
 def _handle_openrouter_exception(exc: Exception) -> HTTPException:
-    if isinstance(exc, OpenRouterNotConfiguredError):
+    if isinstance(exc, ProviderNotConfiguredError):
         return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
-    if isinstance(exc, OpenRouterCallError):
+    if isinstance(exc, ProviderCallError):
         return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
     return HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
@@ -188,6 +196,17 @@ def _handle_openrouter_exception(exc: Exception) -> HTTPException:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+@app.get("/", response_class=HTMLResponse)
+async def web_dashboard() -> HTMLResponse:
+    index_path = STATIC_DIR / "index.html"
+    if not index_path.exists():
+        return HTMLResponse("<h1>AnvilMCP</h1><p>Dashboard not found.</p>", status_code=200)
+    return HTMLResponse(index_path.read_text(encoding="utf-8"))
+
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
@@ -200,10 +219,14 @@ async def health() -> dict[str, Any]:
 
 @app.get("/api/v1/status", dependencies=[Depends(verify_bearer_token)])
 async def get_status() -> dict[str, Any]:
-    spend_30d = db.get_spend_summary(days=30)
+    spend_30d, provider_health = await asyncio.gather(
+        asyncio.to_thread(db.get_spend_summary, 30),
+        check_providers_health(cfg.providers),
+    )
     return {
         "status": "ok",
         "openrouter_configured": is_openrouter_configured(),
+        "providers": provider_health,
         "models": cfg.models,
         "targets": {
             k: {
@@ -218,6 +241,16 @@ async def get_status() -> dict[str, Any]:
         "today_cost_usd": spend_30d["today_cost_usd"],
         "cache_store": spend_30d["cache_store"],
     }
+
+
+@app.get("/api/v1/jobs", dependencies=[Depends(verify_bearer_token)])
+async def get_jobs(
+    limit: int = Query(default=25, ge=1, le=100),
+    project_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    pid = sanitize_project_id(project_id) if project_id else None
+    jobs = await asyncio.to_thread(db.list_staged_jobs, limit, pid)
+    return {"count": len(jobs), "jobs": jobs}
 
 
 @app.get("/api/v1/spend", dependencies=[Depends(verify_bearer_token)])
@@ -259,12 +292,13 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
     pid = sanitize_project_id(req.project_id)
     tier_cfg = cfg.get_tier(req.tier)
     primary_model = tier_cfg["primary"]
+    tier_max_bytes = min(int(tier_cfg.get("max_input_bytes") or MAX_INPUT_BYTES), MAX_INPUT_BYTES)
 
     gathered: list[dict[str, str]] = []
     skipped: list[str] = []
 
     if req.files:
-        packed, sk = _filter_and_pack_files(req.files, pid)
+        packed, sk = _filter_and_pack_files(req.files, pid, max_input_bytes=tier_max_bytes)
         gathered.extend(packed)
         skipped.extend(sk)
 
@@ -387,6 +421,8 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
             messages=messages,
             primary_model=primary_model,
             fallback_models=tier_cfg.get("fallback", []),
+            providers_cfg=cfg.providers,
+            local_only=bool(tier_cfg.get("local_only", False)),
             temperature=float(tier_cfg.get("temperature", 0.1)),
             max_tokens=int(tier_cfg.get("max_tokens", 8192)),
             reasoning=tier_cfg.get("reasoning"),
@@ -413,6 +449,7 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
         project_id=pid,
         endpoint="/api/v1/scan",
         tier=req.tier,
+        provider=result.provider,
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
@@ -433,6 +470,7 @@ async def scan_files(req: ScanRequest) -> dict[str, Any]:
         "mode": req.mode,
         "cache_hit": False,
         "cached_for_reuse": should_cache,
+        "provider": result.provider,
         "model": result.model,
         "finish_reason": result.finish_reason,
         "tokens": result.total_tokens,
@@ -498,6 +536,8 @@ async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
             ],
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
+            providers_cfg=cfg.providers,
+            local_only=bool(tier_cfg.get("local_only", False)),
             temperature=float(tier_cfg.get("temperature", 0.15)),
             max_tokens=int(tier_cfg.get("max_tokens", 16384)),
             reasoning=tier_cfg.get("reasoning"),
@@ -541,6 +581,7 @@ async def _run_single_draft(req: DraftRequest) -> dict[str, Any]:
         project_id=pid,
         endpoint="/api/v1/draft",
         tier=req.tier,
+        provider=result.provider,
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
@@ -632,6 +673,8 @@ async def revise_staged(req: ReviseRequest) -> dict[str, Any]:
             ],
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
+            providers_cfg=cfg.providers,
+            local_only=bool(tier_cfg.get("local_only", False)),
             temperature=float(tier_cfg.get("temperature", 0.15)),
             max_tokens=int(tier_cfg.get("max_tokens", 16384)),
             reasoning=tier_cfg.get("reasoning"),
@@ -668,6 +711,7 @@ async def revise_staged(req: ReviseRequest) -> dict[str, Any]:
         project_id=job["project_id"],
         endpoint="/api/v1/revise",
         tier=tier,
+        provider=result.provider,
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,
@@ -748,6 +792,8 @@ async def ask_worker(req: AskRequest) -> dict[str, Any]:
             ],
             primary_model=tier_cfg["primary"],
             fallback_models=tier_cfg.get("fallback", []),
+            providers_cfg=cfg.providers,
+            local_only=bool(tier_cfg.get("local_only", False)),
             temperature=float(tier_cfg.get("temperature", 0.15)),
             max_tokens=int(tier_cfg.get("max_tokens", 8192)),
             reasoning=tier_cfg.get("reasoning"),
@@ -759,6 +805,7 @@ async def ask_worker(req: AskRequest) -> dict[str, Any]:
         project_id=pid,
         endpoint="/api/v1/ask",
         tier=req.tier,
+        provider=result.provider,
         model=result.model,
         prompt_tokens=result.prompt_tokens,
         completion_tokens=result.completion_tokens,

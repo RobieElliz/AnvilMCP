@@ -2,6 +2,17 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.4.0] - 2026-12-14
+### Added
+- **Local AI Multi-Provider Support (`server/app/providers.py`, `models.yaml`):**
+  - Supports **Ollama** (with explicit `num_ctx` and `options` fallback), **LM Studio**, **`llama.cpp`**, **vLLM**, and **LocalAI** alongside OpenRouter (`provider/model` routing; zero API key required for local-only use).
+  - Auto-enables local providers when `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL`, or `LOCAL_AI_BASE_URL` is set in `.env`.
+  - Added `local-scout` (local GPU first with `3s` timeout → OpenRouter fallback) and `private` (`local_only: true` hard privacy lock) tiers.
+  - Automatic `<think>...</think>` tag stripping for local reasoning models and per-tier `max_input_bytes` caps.
+- **Embedded Dark-Mode Web Dashboard (`GET /`, `server/app/static/index.html`):** Zero-build UI showing OpenRouter balance, per-project/per-provider spend, live provider health pills, Staged Diffs Inspector (`GET /api/v1/jobs`), and Copy MCP Config tabs (plus `?demo=1` preview mode).
+- **Interactive Setup Wizard (`scripts/setup.py`):** Cross-platform stdlib-only wizard for OpenRouter, Ollama, LM Studio, or Hybrid mode.
+- **Provider Spend Telemetry (`db.py`):** Added `provider` column and `by_provider` breakdown to `GET /api/v1/spend`.
+
 ## [0.3.1] - 2026-12-14
 ### Added & Improved
 - **Project Logo (`assets/anvil-mcp-logo.svg`):** Added custom AnvilMCP emblem to `README.md`.
