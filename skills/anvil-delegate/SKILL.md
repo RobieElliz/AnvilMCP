@@ -36,11 +36,12 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 
 ## 3. 1-Shot Worker Brief Rules
 Cheap models succeed on the first try when specs leave zero ambiguity:
-1. **Stable `project_id`:** Always pass a consistent slug (e.g., repo folder name) to keep SQLite cache, spend ledger, and `.worker_staging/<project_id>/` isolated.
-2. **Narrowest `globs`:** Pass `["src/**/*.py", "pyproject.toml"]` instead of scanning everything.
-3. **Explicit Contracts:** Name exact function/class signatures, types, error cases, and **non-goals** ("do NOT modify existing public exports").
-4. **Line-Cited Scans:** Require `path:line_number` citations and keep `max_return_chars` tight (`2000–3500`).
-5. **Template Library:** Read [references/prompt-templates.md](references/prompt-templates.md) before drafting complex scans or batch jobs.
+1. **Stable `project_id`:** Always pass a consistent slug (e.g., repo folder name) to keep SQLite cache, spend ledger, and `.worker_staging/<project_id>/` isolated. Projects do **not** need to appear in `registered_projects` (`projects.yaml`) to be scanned or drafted.
+2. **Local vs. Remote Paths:** With `target="local"` (default), the local MCP reads `project_root` directly from your Windows/MacBook filesystem (including mapped drives like `Z:\` or `Y:\`) and sends filtered files to the server—the workspace does **not** need to be mounted on the server. Only use `target="<ssh-alias>"` + `remote_paths` for remote SSH hosts.
+3. **Narrowest `globs`:** Pass `["src/**/*.py", "pyproject.toml"]` instead of scanning everything.
+4. **Explicit Contracts:** Name exact function/class signatures, types, error cases, and **non-goals** ("do NOT modify existing public exports").
+5. **Line-Cited Scans:** Require `path:line_number` citations and keep `max_return_chars` tight (`2000–3500`).
+6. **Template Library:** Read [references/prompt-templates.md](references/prompt-templates.md) before drafting complex scans or batch jobs.
 
 ---
 
