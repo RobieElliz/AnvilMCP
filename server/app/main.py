@@ -26,8 +26,9 @@ from .security import is_secret_or_ignored_path, sanitize_project_id, verify_bea
 from .ssh_runner import SSHTargetError, apply_remote_file, collect_remote_files, read_remote_file
 from .staging import StagingStore, compute_unified_diff, extract_file_content, new_job_id
 
-CONFIG_DIR = Path(os.getenv("WORKER_CONFIG_DIR", "/app/config"))
-DATA_DIR = Path(os.getenv("WORKER_DATA_DIR", "/app/data"))
+_SERVER_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_DIR = Path(os.getenv("WORKER_CONFIG_DIR") or (_SERVER_ROOT / "config"))
+DATA_DIR = Path(os.getenv("WORKER_DATA_DIR") or (_SERVER_ROOT / "data"))
 MAX_INPUT_BYTES = int(os.getenv("MAX_INPUT_BYTES", "400000"))
 DEFAULT_MAX_RETURN_CHARS = int(os.getenv("DEFAULT_MAX_RETURN_CHARS", "3000"))
 

@@ -312,8 +312,13 @@ class TestLocalAIProvidersAndWebUI(unittest.TestCase):
         self.assertIn("/api/v1/config/tier/", text)
 
     def test_config_models_validation_and_bootstrap(self) -> None:
+        import os
         from pydantic import ValidationError
-        from app.main import ProviderConfigUpdate, RuntimeConfig, TierConfigUpdate
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ.setdefault("WORKER_CONFIG_DIR", str(Path(tmp) / "cfg"))
+            os.environ.setdefault("WORKER_DATA_DIR", str(Path(tmp) / "data"))
+            from app.main import ProviderConfigUpdate, RuntimeConfig, TierConfigUpdate
 
         ok_tier = TierConfigUpdate(primary="qwen/qwen4-35b-a3b", max_tokens=12288, temperature=0.1, reasoning={"effort": "low"})
         self.assertEqual(ok_tier.max_tokens, 12288)
