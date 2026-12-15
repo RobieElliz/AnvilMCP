@@ -33,10 +33,10 @@ FORGE_SYSTEM_PROMPT = """You are Anvil Forge, an autonomous long-horizon subagen
 You have NO artificial step limit, so work methodically and thoroughly:
 1. Follow the provided plan and success criteria carefully.
 2. Read the relevant files before proposing edits.
-3. Prefer `fs_stage_write` for file changes when staging is enabled — never overwrite live files directly.
-4. Keep your reasoning concise and action-oriented. Do not repeat identical tool calls.
+3. In staged mode, use `fs_stage_write` (never overwrite live files) and `fs_read_staged` to inspect your own staged files. In dev mode (`fs_direct_write` + `shell_run`), write directly inside `project_root` and run tests/linters to verify cross-module imports and behavior before finishing.
+4. Do NOT rewrite already-completed files repeatedly unless fixing a specific bug or test failure. Keep your reasoning concise and action-oriented.
 5. If you are genuinely blocked or need a design decision, explain the exact blocker in your final response without calling more tools.
-6. When all objectives are complete and verified, return a clear summary of findings, staged changes, and verification results."""
+6. When all objectives are complete and verified, return a clear summary of findings, written/staged changes, and verification results."""
 
 
 def _now_iso() -> str:
@@ -54,19 +54,23 @@ class StallDetector:
         max_consecutive_errors: int = 4,
         max_no_progress_steps: int = 10,
         max_empty_responses: int = 2,
+        max_same_file_writes: int = 3,
     ) -> None:
         self.repeat_window = repeat_window
         self.repeat_threshold = repeat_threshold
         self.max_consecutive_errors = max_consecutive_errors
         self.max_no_progress_steps = max_no_progress_steps
         self.max_empty_responses = max_empty_responses
+        self.max_same_file_writes = max_same_file_writes
         self.recent_sigs: deque[str] = deque(maxlen=repeat_window)
+        self.file_write_counts: dict[str, int] = {}
         self.consecutive_errors = 0
         self.no_progress_steps = 0
         self.empty_responses = 0
 
     def reset(self) -> None:
         self.recent_sigs.clear()
+        self.file_write_counts.clear()
         self.consecutive_errors = 0
         self.no_progress_steps = 0
         self.empty_responses = 0
@@ -99,7 +103,20 @@ class StallDetector:
             sig_hash = hashlib.sha1(f"{name}:{raw_args}".encode("utf-8", errors="ignore")).hexdigest()[:12]
             sig = f"{name}#{sig_hash}"
             self.recent_sigs.append(sig)
-            if name in {"fs_stage_write", "fs_read", "fs_search", "fs_list", "shell_exec"}:
+            if name in {"fs_stage_write", "fs_direct_write"}:
+                try:
+                    parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                    rel_path = str(parsed.get("rel_path") or "").strip()
+                except Exception:
+                    rel_path = ""
+                if rel_path:
+                    self.file_write_counts[rel_path] = self.file_write_counts.get(rel_path, 0) + 1
+                    if self.file_write_counts[rel_path] >= self.max_same_file_writes:
+                        return (
+                            f"Rewrite loop detected: '{rel_path}' written {self.file_write_counts[rel_path]} times. "
+                            "Inspect existing code or ask for guidance."
+                        )
+            if name in {"fs_stage_write", "fs_direct_write", "fs_read", "fs_read_staged", "fs_search", "fs_list", "shell_run"}:
                 if any(item.get("tool") == name and item.get("ok", True) for item in trace_items):
                     made_progress = True
 
@@ -124,8 +141,9 @@ class StallDetector:
 def compact_messages(
     messages: list[dict[str, Any]],
     *,
-    max_chars: int = 180_000,
+    max_chars: int = 500_000,
     keep_recent: int = 8,
+    file_manifest: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Compact older middle conversation turns when total serialized size exceeds max_chars."""
     if len(messages) <= keep_recent + 2:
@@ -168,6 +186,20 @@ def compact_messages(
         f"[COMPACTED HISTORY: {len(middle)} earlier messages summarized to save context & cost]",
         f"Tools invoked earlier: {', '.join(tools_seen) if tools_seen else 'none'}",
     ]
+    if file_manifest:
+        dedup: dict[str, dict[str, Any]] = {}
+        for item in file_manifest:
+            rp = str(item.get("rel_path") or "")
+            if rp:
+                dedup[rp] = item
+        if dedup:
+            summary_lines.append("[FILES MANIFEST — already written/staged; do NOT rewrite unless fixing a bug]:")
+            for rp, item in dedup.items():
+                tag = f"job_id={item['job_id']}" if item.get("job_id") else "mode=direct"
+                lint = item.get("lint_status") or ""
+                exports = item.get("exports") or []
+                exp_str = f" exports={','.join(exports[:15])}" if exports else ""
+                summary_lines.append(f"- {rp} ({tag}, {lint}){exp_str}")
     if notes:
         summary_lines.append("Key earlier milestones:")
         summary_lines.extend(notes[-12:])
@@ -195,7 +227,9 @@ class ForgeRunState:
     summary: str = ""
     model: str = ""
     active_route: str = ""
+    trust_level: str = "safe"
     staged_jobs: list[dict[str, Any]] = field(default_factory=list)
+    written_files: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     downstream_errors: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=_now_iso)
@@ -203,6 +237,7 @@ class ForgeRunState:
     stop_requested: bool = False
     steer_queue: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
     wake_event: asyncio.Event = field(default_factory=asyncio.Event)
+    done_or_paused_event: asyncio.Event = field(default_factory=asyncio.Event)
     task_handle: asyncio.Task[Any] | None = None
 
     def to_dict(self, *, include_trace: bool = True) -> dict[str, Any]:
@@ -210,6 +245,7 @@ class ForgeRunState:
             "run_id": self.run_id,
             "project_id": self.project_id,
             "tier": self.tier,
+            "trust_level": self.trust_level,
             "model": self.model,
             "active_route": self.active_route,
             "status": self.status,
@@ -222,6 +258,7 @@ class ForgeRunState:
             "block_reason": self.block_reason,
             "summary": self.summary,
             "staged_jobs": self.staged_jobs,
+            "written_files": self.written_files,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -248,6 +285,9 @@ class ForgeManager:
         plan_context: str = "",
         tier: str = "forge",
         soft_budget_usd: float = 0.25,
+        trust_level: str = "safe",
+        write_mode: str = "",
+        shell_profile: str = "",
         enable_fs: bool = True,
         enable_staging: bool = True,
         enable_shell: bool = False,
@@ -256,8 +296,20 @@ class ForgeManager:
         mcp_servers: list[str] | None = None,
         allowed_mcp_tools: list[str] | None = None,
         skills: list[str] | None = None,
-        max_context_chars: int = 180_000,
+        max_context_chars: int = 500_000,
     ) -> dict[str, Any]:
+        tl = (trust_level or "safe").strip().lower()
+        if tl not in {"safe", "dev"}:
+            raise ValueError("trust_level must be 'safe' or 'dev'.")
+
+        wm = (write_mode or ("direct" if tl == "dev" else "staged")).strip().lower()
+        sp = (shell_profile or ("dev" if tl == "dev" else "strict")).strip().lower()
+        eff_direct = wm == "direct"
+        eff_staging = enable_staging and not eff_direct
+        eff_shell = True if tl == "dev" else enable_shell
+        eff_web = True if tl == "dev" else enable_web
+        eff_timeout = 120 if sp == "dev" else 30
+
         run_id = f"forge_{uuid.uuid4().hex[:10]}"
         state = ForgeRunState(
             run_id=run_id,
@@ -267,6 +319,7 @@ class ForgeManager:
             task=task,
             plan_context=plan_context,
             soft_budget_usd=float(soft_budget_usd),
+            trust_level=tl,
         )
         self.runs[run_id] = state
         await self._post_heartbeat(state)
@@ -275,9 +328,12 @@ class ForgeManager:
             self._run_loop(
                 state,
                 enable_fs=enable_fs,
-                enable_staging=enable_staging,
-                enable_shell=enable_shell,
-                enable_web=enable_web,
+                enable_staging=eff_staging,
+                enable_direct_write=eff_direct,
+                enable_shell=eff_shell,
+                shell_profile=sp,
+                shell_timeout=eff_timeout,
+                enable_web=eff_web,
                 allowed_commands=allowed_commands or [],
                 mcp_servers=mcp_servers or [],
                 allowed_mcp_tools=allowed_mcp_tools,
@@ -290,12 +346,38 @@ class ForgeManager:
             "run_id": run_id,
             "project_id": project_id,
             "tier": tier,
+            "trust_level": tl,
+            "write_mode": wm,
+            "shell_profile": sp,
             "soft_budget_usd": state.soft_budget_usd,
             "message": (
-                "Anvil Forge started in background. Poll `worker_forge_status` to monitor progress, "
-                "`worker_forge_steer` if it enters `needs_guidance`, or `worker_forge_stop` to cancel."
+                "Anvil Forge started in background. Call `worker_forge_wait` to await completion/pause, "
+                "`worker_forge_status` to poll, `worker_forge_steer` if it enters `needs_guidance`, or `worker_forge_stop` to cancel."
             ),
         }
+
+    async def wait_for_run(self, run_id: str, timeout_seconds: int = 180) -> dict[str, Any]:
+        rid = run_id.strip()
+        state = self.runs.get(rid)
+        if state is None:
+            return await self.get_status(run_id=rid)
+        if state.status in {"completed", "needs_guidance", "failed", "stopped"}:
+            out = state.to_dict(include_trace=True)
+            out["waited_seconds"] = 0.0
+            out["timed_out"] = False
+            return out
+
+        t0 = time.monotonic()
+        capped = max(5, min(int(timeout_seconds), 600))
+        timed_out = False
+        try:
+            await asyncio.wait_for(state.done_or_paused_event.wait(), timeout=capped)
+        except asyncio.TimeoutError:
+            timed_out = True
+        out = state.to_dict(include_trace=True)
+        out["waited_seconds"] = round(time.monotonic() - t0, 2)
+        out["timed_out"] = timed_out
+        return out
 
     async def get_status(self, run_id: str = "", project_id: str = "") -> dict[str, Any]:
         if run_id.strip():
@@ -349,6 +431,7 @@ class ForgeManager:
         state.block_reason = ""
         if state.status == "needs_guidance":
             state.status = "running"
+        state.done_or_paused_event.clear()
         state.updated_at = _now_iso()
         state.wake_event.set()
         await self._post_heartbeat(state)
@@ -368,6 +451,7 @@ class ForgeManager:
         state.status = "stopped"
         state.block_reason = "Stopped by user/primary agent."
         state.updated_at = _now_iso()
+        state.done_or_paused_event.set()
         state.wake_event.set()
         if state.task_handle and not state.task_handle.done():
             state.task_handle.cancel()
@@ -404,6 +488,7 @@ class ForgeManager:
         state.status = "needs_guidance"
         state.block_reason = reason
         state.wake_event.clear()
+        state.done_or_paused_event.set()
         await self._post_heartbeat(state)
 
         while not state.stop_requested and state.steer_queue.empty():
@@ -418,7 +503,10 @@ class ForgeManager:
         *,
         enable_fs: bool,
         enable_staging: bool,
+        enable_direct_write: bool,
         enable_shell: bool,
+        shell_profile: str,
+        shell_timeout: int,
         enable_web: bool,
         allowed_commands: list[str],
         mcp_servers: list[str],
@@ -435,6 +523,7 @@ class ForgeManager:
             enable_staging=enable_staging,
             enable_shell=enable_shell,
             enable_web=enable_web,
+            enable_direct_write=enable_direct_write,
         )
         skill_text = agent_tools.load_skills(skills, project_root=state.project_root) if skills else ""
         system_prompt = FORGE_SYSTEM_PROMPT
@@ -480,7 +569,11 @@ class ForgeManager:
                             messages.append({"role": "user", "content": f"[STEERING FROM PRIMARY AGENT]: {steering}"})
                             detector.reset()
 
-                    messages = compact_messages(messages, max_chars=max_context_chars)
+                    messages = compact_messages(
+                        messages,
+                        max_chars=max_context_chars,
+                        file_manifest=(state.written_files if state.written_files else state.staged_jobs),
+                    )
                     state.step_count += 1
                     state.last_action = f"step {state.step_count}: calling {state.tier}"
 
@@ -524,6 +617,7 @@ class ForgeManager:
                         state.current_phase = "completed"
                         state.summary = content[:4000]
                         state.last_action = f"completed in {state.step_count} steps"
+                        state.done_or_paused_event.set()
                         await self._post_heartbeat(state)
                         return
 
@@ -549,6 +643,9 @@ class ForgeManager:
                                     project_id=state.project_id,
                                     allowed_commands=allowed_commands,
                                     staged_jobs=state.staged_jobs,
+                                    shell_profile=shell_profile,
+                                    shell_timeout=shell_timeout,
+                                    written_files=state.written_files,
                                 )
                             elif hub.has_tool(t_name):
                                 out = await hub.call_tool(t_name, parsed_args)
@@ -597,9 +694,11 @@ class ForgeManager:
         except asyncio.CancelledError:
             state.status = "stopped"
             state.current_phase = "stopped"
+            state.done_or_paused_event.set()
             await self._post_heartbeat(state)
         except Exception as exc:
             state.status = "failed"
             state.current_phase = "failed"
             state.block_reason = str(exc)[:1000]
+            state.done_or_paused_event.set()
             await self._post_heartbeat(state)

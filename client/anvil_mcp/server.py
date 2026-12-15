@@ -693,11 +693,21 @@ async def worker_apply_staged(
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(new_content, encoding="utf-8")
 
-    route, data = await _request(
-        "POST",
-        "/api/v1/apply",
-        json_body={"job_id": job_id, "local_applied": True},
-    )
+    try:
+        route, data = await _request(
+            "POST",
+            "/api/v1/apply",
+            json_body={"job_id": job_id, "local_applied": True},
+        )
+    except RuntimeError as exc:
+        if "HTTP 404" not in str(exc):
+            raise
+        route = "local"
+        data = {
+            "status": "applied_local",
+            "job_id": job_id,
+            "note": "Applied local Forge/agent staged job.",
+        }
     data["active_route"] = route
     data["applied_path"] = str(target_path)
     data["backup_path"] = str(backup_path) if backup_path else None
@@ -982,6 +992,7 @@ async def worker_forge_start(
     plan_context: str = "",
     tier: str = "forge",
     soft_budget_usd: float = 0.25,
+    trust_level: str = "safe",
     enable_fs: bool = True,
     enable_staging: bool = True,
     enable_shell: bool = False,
@@ -990,8 +1001,9 @@ async def worker_forge_start(
     mcp_servers: list[str] | None = None,
     allowed_mcp_tools: list[str] | None = None,
     skills: list[str] | None = None,
+    max_context_chars: int = 500_000,
 ) -> str:
-    """Launch Anvil Forge: an unlocked-step, 1M-context autonomous background subagent with stall detection and soft budget checkpoints."""
+    """Launch Anvil Forge: an unlocked-step, 1M-context autonomous background subagent with stall detection and soft budget checkpoints. Set trust_level='dev' for direct project_root writes + dev shell self-testing."""
     pid = _sanitize_project_id(project_id, project_root or None)
     data = await forge_mgr.start_run(
         project_id=pid,
@@ -1000,6 +1012,7 @@ async def worker_forge_start(
         plan_context=plan_context,
         tier=tier,
         soft_budget_usd=soft_budget_usd,
+        trust_level=trust_level,
         enable_fs=enable_fs,
         enable_staging=enable_staging,
         enable_shell=enable_shell,
@@ -1008,7 +1021,18 @@ async def worker_forge_start(
         mcp_servers=mcp_servers,
         allowed_mcp_tools=allowed_mcp_tools,
         skills=skills,
+        max_context_chars=max_context_chars,
     )
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def worker_forge_wait(
+    run_id: str,
+    timeout_seconds: int = 180,
+) -> str:
+    """Wait up to timeout_seconds for an Anvil Forge run to finish or pause in 'needs_guidance' (avoids tight polling loops)."""
+    data = await forge_mgr.wait_for_run(run_id=run_id, timeout_seconds=timeout_seconds)
     return json.dumps(data, indent=2)
 
 

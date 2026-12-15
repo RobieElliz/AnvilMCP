@@ -534,6 +534,86 @@ class TestAgenticToolkitSecurity(unittest.TestCase):
             self.assertEqual(runs[0]["step_count"], 9)
             self.assertEqual(runs[0]["summary"], "All done")
 
+    def test_forge_read_staged_and_exports(self) -> None:
+        import json
+        from anvil_mcp.agent_tools import fs_read_staged, fs_stage_write
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staged_jobs: list[dict] = []
+            res = fs_stage_write(
+                tmp,
+                "proj-x",
+                "mod.py",
+                "MAX_ITEMS = 10\n\ndef compute_total(x):\n    return x + 1\n",
+            )
+            self.assertIn("MAX_ITEMS", res["exports"])
+            self.assertIn("compute_total", res["exports"])
+            staged_jobs.append({"job_id": res["job_id"], "rel_path": res["rel_path"], "lint_status": res["lint_status"], "exports": res["exports"]})
+
+            read_back = json.loads(fs_read_staged(tmp, "proj-x", "mod.py", staged_jobs))
+            self.assertEqual(read_back["job_id"], res["job_id"])
+            self.assertIn("compute_total", read_back["content"])
+
+    def test_forge_direct_write_and_dev_shell_profile(self) -> None:
+        import json
+        import sys
+        from anvil_mcp.agent_tools import fs_direct_write, shell_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                fs_direct_write(tmp, ".env", "SECRET=nope\n")
+
+            res = fs_direct_write(tmp, "app.py", "def ok():\n    return 42\n")
+            self.assertEqual(res["mode"], "direct")
+            self.assertEqual(res["lint_status"], "py_compile: ok")
+            self.assertIn("ok", res["exports"])
+            self.assertTrue((Path(tmp) / "app.py").is_file())
+
+            blocked = json.loads(shell_run(tmp, "rm -rf /", allowed_commands=[], shell_profile="dev"))
+            self.assertIn("error", blocked)
+
+            chained = json.loads(
+                shell_run(
+                    tmp,
+                    f"{sys.executable} -m py_compile app.py && {sys.executable} --version",
+                    allowed_commands=[sys.executable],
+                    shell_profile="dev",
+                )
+            )
+            self.assertEqual(chained["returncode"], 0)
+            self.assertIn("Python", chained["stdout"])
+
+    def test_forge_stall_detector_same_file_rewrite(self) -> None:
+        from anvil_mcp.forge_runner import StallDetector
+
+        detector = StallDetector(max_same_file_writes=3)
+        for i in range(2):
+            tc = [{"function": {"name": "fs_stage_write", "arguments": f'{{"rel_path": "x.py", "content": "v{i}"}}'}}]
+            self.assertIsNone(detector.record_step(tc, [{"step": i + 1, "tool": "fs_stage_write", "ok": True}]))
+        tc3 = [{"function": {"name": "fs_stage_write", "arguments": '{"rel_path": "x.py", "content": "v2"}'}}]
+        reason = detector.record_step(tc3, [{"step": 3, "tool": "fs_stage_write", "ok": True}])
+        self.assertIsNotNone(reason)
+        self.assertIn("Rewrite loop detected", reason)
+
+    def test_forge_compaction_preserves_file_manifest(self) -> None:
+        from anvil_mcp.forge_runner import compact_messages
+
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "task"},
+        ]
+        for i in range(12):
+            messages.append({"role": "assistant", "content": f"step {i} " + ("a" * 200)})
+            messages.append({"role": "user", "content": f"obs {i} " + ("b" * 200)})
+
+        manifest = [
+            {"rel_path": "pkg/store.py", "job_id": "job123", "lint_status": "py_compile: ok", "exports": ["DRY", "watchdog_touch"]}
+        ]
+        compacted = compact_messages(messages, max_chars=1500, keep_recent=4, file_manifest=manifest)
+        self.assertIn("FILES MANIFEST", compacted[2]["content"])
+        self.assertIn("pkg/store.py", compacted[2]["content"])
+        self.assertIn("watchdog_touch", compacted[2]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

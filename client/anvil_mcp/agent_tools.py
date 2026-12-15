@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import difflib
 import fnmatch
 import hashlib
@@ -23,6 +24,20 @@ import yaml
 
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")  # Tailscale / CGNAT
 _SHELL_META_RE = re.compile(r"[;&|`><]|\$\(")
+_SHELL_DEV_BLOCKED_META_RE = re.compile(r"[;|`><]|\$\(")
+DEV_SHELL_PREFIXES = [
+    "python", "python3", "py", "pytest", "pip", "uv",
+    "node", "npm", "npx", "pnpm", "yarn",
+    "git status", "git diff", "git log", "git show",
+    "ruff", "mypy", "flake8", "black", "tsc", "eslint",
+    "go test", "go build", "cargo test", "cargo check",
+    "rg", "findstr",
+]
+DESTRUCTIVE_SHELL_RE = re.compile(
+    r"(?i)(\brm\s+-[rf]*r[rf]*\b|\brmdir\s+/s\b|\bdel\s+/s\b|\bsudo\b|"
+    r"\bgit\s+push\b|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[fdx]*f|"
+    r"curl\b.*\|\s*(?:ba)?sh|\bpowershell\b.*-enc\b|\bformat\s+[a-z]:|\bshutdown\b)"
+)
 
 IGNORED_DIRS = {
     ".git", "node_modules", "__pycache__", ".venv", "venv",
@@ -309,6 +324,37 @@ def _run_syntax_check(staged_file: Path, target_rel: str) -> str:
         return f"syntax_check: FAIL ({type(exc).__name__}: {exc})"
 
 
+def _extract_exports(rel_path: str, content: str, limit: int = 40) -> list[str]:
+    ext = Path(rel_path).suffix.lower()
+    exports: list[str] = []
+    if ext == ".py":
+        try:
+            tree = ast.parse(content)
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    exports.append(node.name)
+                elif isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id.isupper():
+                            exports.append(target.id)
+                if len(exports) >= limit:
+                    break
+        except SyntaxError:
+            pass
+    elif ext in {".js", ".mjs", ".ts", ".tsx", ".jsx"}:
+        for m in re.finditer(
+            r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)",
+            content,
+            re.MULTILINE,
+        ):
+            name = m.group(1)
+            if name not in exports:
+                exports.append(name)
+            if len(exports) >= limit:
+                break
+    return exports[:limit]
+
+
 def fs_stage_write(project_root: str, project_id: str, rel_path: str, content: str) -> dict[str, Any]:
     root, target = _safe_resolve(project_root, rel_path)
     if _is_secret_or_ignored(rel_path):
@@ -350,12 +396,95 @@ def fs_stage_write(project_root: str, project_id: str, rel_path: str, content: s
         encoding="utf-8",
     )
     lint_status = _run_syntax_check(staged_file, rel_path)
+    exports = _extract_exports(rel_path, content)
     return {
         "job_id": job_id,
         "rel_path": rel_path,
         "diff_stats": {"added": added, "removed": removed},
         "lint_status": lint_status,
+        "exports": exports,
         "local_stage_dir": str(stage_dir),
+        "diff_preview": diff_text[:2500],
+    }
+
+
+def fs_read_staged(
+    project_root: str,
+    project_id: str,
+    rel_path_or_job_id: str,
+    staged_jobs: list[dict[str, Any]],
+    start_line: int = 1,
+    end_line: int = 200,
+) -> str:
+    """Read the latest staged content for a rel_path or explicit job_id without bypassing workspace security."""
+    key = (rel_path_or_job_id or "").strip()
+    if not key:
+        return json.dumps({"error": "rel_path_or_job_id is required."})
+
+    matched_job: dict[str, Any] | None = None
+    for item in reversed(staged_jobs):
+        if item.get("job_id") == key or item.get("rel_path") == key:
+            matched_job = item
+            break
+    if matched_job is None:
+        return json.dumps({"error": f"No staged job found for '{key}' in this run."})
+
+    root = Path(project_root).expanduser().resolve()
+    pid = re.sub(r"[^a-zA-Z0-9._-]", "-", project_id or "default")[:64] or "default"
+    job_id = str(matched_job["job_id"])
+    rel_path = str(matched_job["rel_path"])
+    stage_dir = root / ".worker_staging" / pid / job_id
+    staged_file = stage_dir / f"staged{Path(rel_path).suffix or '.txt'}"
+    if not staged_file.is_file():
+        return json.dumps({"error": f"Staged artifact missing on disk for job_id '{job_id}'."})
+
+    lines = staged_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    s = max(1, int(start_line))
+    e = min(len(lines), max(s, int(end_line)))
+    numbered = "\n".join(f"{i}: {lines[i - 1]}" for i in range(s, e + 1))
+    return json.dumps(
+        {
+            "job_id": job_id,
+            "rel_path": rel_path,
+            "total_lines": len(lines),
+            "start": s,
+            "end": e,
+            "content": numbered,
+        },
+        indent=2,
+    )
+
+
+def fs_direct_write(project_root: str, rel_path: str, content: str) -> dict[str, Any]:
+    """Write directly to a workspace file inside project_root (respecting secret/ignored denylist)."""
+    root, target = _safe_resolve(project_root, rel_path)
+    if _is_secret_or_ignored(rel_path):
+        raise ValueError(f"Direct write blocked for secret/ignored path: {rel_path}")
+    original = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
+    diff_lines = list(
+        difflib.unified_diff(
+            original.splitlines(keepends=True),
+            content.splitlines(keepends=True),
+            fromfile=f"a/{rel_path}",
+            tofile=f"b/{rel_path}",
+            lineterm="",
+        )
+    )
+    diff_text = "\n".join(ln.rstrip("\r\n") for ln in diff_lines)
+    added = sum(1 for ln in diff_lines if ln.startswith("+") and not ln.startswith("+++"))
+    removed = sum(1 for ln in diff_lines if ln.startswith("-") and not ln.startswith("---"))
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    lint_status = _run_syntax_check(target, rel_path)
+    exports = _extract_exports(rel_path, content)
+    return {
+        "mode": "direct",
+        "rel_path": rel_path,
+        "abs_path": str(target),
+        "diff_stats": {"added": added, "removed": removed},
+        "lint_status": lint_status,
+        "exports": exports,
         "diff_preview": diff_text[:2500],
     }
 
@@ -370,43 +499,78 @@ def shell_run(
     allowed_commands: list[str],
     timeout: int = 30,
     max_chars: int = 4000,
+    shell_profile: str = "strict",
 ) -> str:
     """Execute an allowlisted command with shell=False inside project_root."""
-    if not allowed_commands:
+    profile = (shell_profile or "strict").strip().lower()
+    prefixes = list(allowed_commands)
+    if profile == "dev":
+        for p in DEV_SHELL_PREFIXES:
+            if p not in prefixes:
+                prefixes.append(p)
+        effective_timeout = max(1, min(int(timeout if timeout != 30 else 120), 120))
+    else:
+        effective_timeout = max(1, min(int(timeout), 30))
+
+    if not prefixes:
         return json.dumps({"error": "shell_run blocked: allowed_commands is empty."})
     cmd_str = (command or "").strip()
     if not cmd_str:
         return json.dumps({"error": "Empty command."})
-    if _SHELL_META_RE.search(cmd_str):
-        return json.dumps({"error": "Shell metacharacters (;&|><`$) are blocked."})
+    if DESTRUCTIVE_SHELL_RE.search(cmd_str):
+        return json.dumps({"error": "Destructive command blocked by safety guard."})
 
-    matched = False
-    for prefix in allowed_commands:
-        p = prefix.strip()
-        if not p:
-            continue
-        if cmd_str == p or cmd_str.startswith(p + " "):
-            matched = True
-            break
-    if not matched:
-        return json.dumps({"error": f"Command not in allowed_commands: {allowed_commands}"})
+    if profile == "dev":
+        if _SHELL_DEV_BLOCKED_META_RE.search(cmd_str):
+            return json.dumps({"error": "Shell metacharacters (;|><`$) are blocked."})
+        sub_commands = [part.strip() for part in cmd_str.split("&&") if part.strip()]
+    else:
+        if _SHELL_META_RE.search(cmd_str):
+            return json.dumps({"error": "Shell metacharacters (;&|><`$) are blocked."})
+        sub_commands = [cmd_str]
+
+    if not sub_commands:
+        return json.dumps({"error": "Empty command."})
+
+    for sub in sub_commands:
+        matched = False
+        for prefix in prefixes:
+            p = prefix.strip()
+            if not p:
+                continue
+            if sub == p or sub.startswith(p + " "):
+                matched = True
+                break
+        if not matched:
+            return json.dumps({"error": f"Command '{sub}' not in allowed_commands: {prefixes}"})
 
     root, _ = _safe_resolve(project_root, "")
-    argv = shlex.split(cmd_str, posix=(os.name != "nt"))
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+    last_rc = 0
     try:
-        res = subprocess.run(
-            argv,
-            cwd=str(root),
-            shell=False,
-            capture_output=True,
-            text=True,
-            timeout=max(1, min(int(timeout), 30)),
-        )
+        for sub in sub_commands:
+            argv = shlex.split(sub, posix=(os.name != "nt"))
+            res = subprocess.run(
+                argv,
+                cwd=str(root),
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=effective_timeout,
+            )
+            if res.stdout:
+                stdout_parts.append(res.stdout)
+            if res.stderr:
+                stderr_parts.append(res.stderr)
+            last_rc = res.returncode
+            if last_rc != 0:
+                break
         return json.dumps(
             {
-                "returncode": res.returncode,
-                "stdout": (res.stdout or "")[:max_chars],
-                "stderr": (res.stderr or "")[:max_chars],
+                "returncode": last_rc,
+                "stdout": "\n".join(stdout_parts)[:max_chars],
+                "stderr": "\n".join(stderr_parts)[:max_chars],
             },
             indent=2,
         )
@@ -493,6 +657,7 @@ def get_builtin_tool_schemas(
     enable_staging: bool,
     enable_shell: bool,
     enable_web: bool,
+    enable_direct_write: bool = False,
 ) -> list[dict[str, Any]]:
     tools: list[dict[str, Any]] = []
     if enable_fs:
@@ -545,11 +710,45 @@ def get_builtin_tool_schemas(
             },
         ])
     if enable_staging:
+        tools.extend([
+            {
+                "type": "function",
+                "function": {
+                    "name": "fs_stage_write",
+                    "description": "Stage a new file or edit into .worker_staging/ with unified diff, syntax check, and exported symbols (never overwrites live files).",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "rel_path": {"type": "string"},
+                            "content": {"type": "string"},
+                        },
+                        "required": ["rel_path", "content"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fs_read_staged",
+                    "description": "Read back a file you previously staged in this run by rel_path or job_id.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "rel_path_or_job_id": {"type": "string"},
+                            "start_line": {"type": "integer", "default": 1},
+                            "end_line": {"type": "integer", "default": 200},
+                        },
+                        "required": ["rel_path_or_job_id"],
+                    },
+                },
+            },
+        ])
+    if enable_direct_write:
         tools.append({
             "type": "function",
             "function": {
-                "name": "fs_stage_write",
-                "description": "Stage a new file or edit into .worker_staging/ with unified diff and syntax check (never overwrites live files).",
+                "name": "fs_direct_write",
+                "description": "Write directly to a workspace file inside project_root (secret files still blocked). Returns unified diff, syntax check, and exported symbols.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -619,6 +818,9 @@ async def execute_builtin_tool(
     project_id: str,
     allowed_commands: list[str],
     staged_jobs: list[dict[str, Any]],
+    shell_profile: str = "strict",
+    shell_timeout: int = 30,
+    written_files: list[dict[str, Any]] | None = None,
 ) -> str:
     if name == "fs_list":
         return fs_list(project_root, subpath=str(args.get("subpath") or ""), max_entries=int(args.get("max_entries") or 120))
@@ -628,10 +830,41 @@ async def execute_builtin_tool(
         return fs_read(project_root, rel_path=str(args["rel_path"]), start_line=int(args.get("start_line") or 1), end_line=int(args.get("end_line") or 200))
     if name == "fs_stage_write":
         res = fs_stage_write(project_root, project_id, rel_path=str(args["rel_path"]), content=str(args["content"]))
-        staged_jobs.append({"job_id": res["job_id"], "rel_path": res["rel_path"], "lint_status": res["lint_status"], "diff_stats": res["diff_stats"]})
+        staged_jobs.append({
+            "job_id": res["job_id"],
+            "rel_path": res["rel_path"],
+            "lint_status": res["lint_status"],
+            "diff_stats": res["diff_stats"],
+            "exports": res.get("exports", []),
+        })
+        return json.dumps(res, indent=2)
+    if name == "fs_read_staged":
+        return fs_read_staged(
+            project_root,
+            project_id,
+            rel_path_or_job_id=str(args["rel_path_or_job_id"]),
+            staged_jobs=staged_jobs,
+            start_line=int(args.get("start_line") or 1),
+            end_line=int(args.get("end_line") or 200),
+        )
+    if name == "fs_direct_write":
+        res = fs_direct_write(project_root, rel_path=str(args["rel_path"]), content=str(args["content"]))
+        if written_files is not None:
+            written_files.append({
+                "rel_path": res["rel_path"],
+                "lint_status": res["lint_status"],
+                "diff_stats": res["diff_stats"],
+                "exports": res.get("exports", []),
+            })
         return json.dumps(res, indent=2)
     if name == "shell_run":
-        return shell_run(project_root, command=str(args["command"]), allowed_commands=allowed_commands)
+        return shell_run(
+            project_root,
+            command=str(args["command"]),
+            allowed_commands=allowed_commands,
+            timeout=shell_timeout,
+            shell_profile=shell_profile,
+        )
     if name == "web_search":
         return await web_search(query=str(args["query"]), max_results=int(args.get("max_results") or 5))
     if name == "web_fetch":

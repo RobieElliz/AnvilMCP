@@ -2,6 +2,18 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.7.1] - 2026-12-16
+### Added & Fixed
+- **Opt-In `trust_level="dev"` Mode (`worker_forge_start`, `agent_tools.py`):**
+  - Enables `fs_direct_write` (direct writes inside `project_root` with secret denylist enforced) + `shell_profile="dev"` (pre-allowlisted dev/test commands, `120s` timeout, validated `&&` chaining, destructive-command guard) + `enable_web=True` so Forge can edit → run tests → self-heal cross-module bugs in one pass.
+- **Eliminated Compaction Amnesia (`forge_runner.py`):**
+  - Raised default `max_context_chars` from `180,000` → **`500,000`** (~125k tokens) and injected a pinned `[FILES MANIFEST]` (with `rel_path`, `job_id`/`mode`, `lint_status`, and AST-extracted `exports`) into `compact_messages`.
+  - Added `fs_read_staged` so Forge can inspect its own staged artifacts in `safe` mode.
+- **Same-File Rewrite Guard (`StallDetector`):** Pauses in `needs_guidance` if the same `rel_path` is written `>= 3` times without steering, and fixed `shell_run` progress tracking.
+- **Blocking Wait & Local Apply Fix (`worker_forge_wait`, `worker_apply_staged`):**
+  - Added `worker_forge_wait(run_id, timeout_seconds=180)` to cut primary-agent polling turns from 15–20 down to 1–3.
+  - Fixed `worker_apply_staged` gracefully handling `HTTP 404` for local-only Forge/agent `fs_stage_write` jobs (`status: "applied_local"`).
+
 ## [0.7.0] - 2026-12-15
 ### Added
 - **Anvil Forge (`worker_forge_start`, `worker_forge_status`, `worker_forge_steer`, `worker_forge_stop`):**
