@@ -339,7 +339,7 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "description": "Fast, ultra-low-cost scanning, extraction, and inter-project comparison.",
             },
             "coder": {
-                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "primary": "deepseek/deepseek-v4.1-flash-1214",
                 "fallback": ["deepseek/deepseek-v4.1-flash"],
                 "temperature": 0.15,
                 "max_tokens": 32768,
@@ -347,7 +347,7 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "description": "Code generation, boilerplate, unit tests, and mechanical refactors.",
             },
             "writer": {
-                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "primary": "deepseek/deepseek-v4.1-flash-1214",
                 "fallback": ["deepseek/deepseek-v4.1-flash"],
                 "temperature": 0.25,
                 "max_tokens": 24576,
@@ -355,7 +355,7 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "description": "Documentation, markdown guides, changelogs, and structured summaries.",
             },
             "forge": {
-                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "primary": "deepseek/deepseek-v4.1-flash-1214",
                 "fallback": ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4.1-flash"],
                 "temperature": 0.15,
                 "max_tokens": 32768,
@@ -412,7 +412,7 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "description": "Cloud scout with reasoning effort capped low.",
             },
             "coder": {
-                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "primary": "deepseek/deepseek-v4.1-flash-1214",
                 "fallback": ["deepseek/deepseek-v4.1-flash"],
                 "temperature": 0.15,
                 "max_tokens": 32768,
@@ -438,7 +438,7 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "description": "Strict offline privacy lock (local_only: true).",
             },
             "forge": {
-                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "primary": "deepseek/deepseek-v4.1-flash-1214",
                 "fallback": ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4.1-flash"],
                 "temperature": 0.15,
                 "max_tokens": 32768,

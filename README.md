@@ -55,7 +55,7 @@ Measured on a live multi-file repository cleanup + parallel refactor:
 | Mode | Provider | Cost | Best For |
 | :--- | :--- | :--- | :--- |
 | **100% Local AI** | Ollama, LM Studio, `llama.cpp`, vLLM (`private` tier, `local_only: true`) | **`$0.00`** | Zero API key, offline/private codebases, local GPU/Apple Silicon |
-| **OpenRouter Cloud** | `scout` (`qwen4-35b-a3b`), `coder`/`writer` (`deepseek-v4.1-flash-1017`) | **`< 1¢`** | Zero local GPU needed, 1M context, fast parallel `worker_batch_draft` |
+| **OpenRouter Cloud** | `scout` (`qwen4-35b-a3b`), `coder`/`writer`/`forge` (`deepseek-v4.1-flash-1214`) | **`< 1¢`** | Zero local GPU needed, 1M context, fast parallel `worker_batch_draft` |
 | **Hybrid (`local-scout`)** | Local GPU first (`3s` timeout) → OpenRouter fallback | **`$0.00` / `<1¢`** | Uses your desktop/Mac GPU when awake; fails over seamlessly when asleep |
 
 ---

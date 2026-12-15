@@ -37,7 +37,7 @@ tiers:
     description: "Fast, ultra-low-cost scanning, extraction, and inter-project comparison."
 
   coder:
-    primary: "deepseek/deepseek-v4.1-flash-1017"
+    primary: "deepseek/deepseek-v4.1-flash-1214"
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.15
@@ -48,7 +48,7 @@ tiers:
     description: "Code generation, boilerplate, unit tests, and mechanical refactors."
 
   writer:
-    primary: "deepseek/deepseek-v4.1-flash-1017"
+    primary: "deepseek/deepseek-v4.1-flash-1214"
     fallback:
       - "deepseek/deepseek-v4.1-flash"
     temperature: 0.25
@@ -78,7 +78,7 @@ tiers:
     description: "Strict offline privacy lock (local_only: true) — never sends data to the cloud."
 
   forge:
-    primary: "deepseek/deepseek-v4.1-flash-1017"
+    primary: "deepseek/deepseek-v4.1-flash-1214"
     fallback:
       - "qwen/qwen4-35b-a3b"
       - "deepseek/deepseek-v4.1-flash"

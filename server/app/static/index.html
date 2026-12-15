@@ -293,8 +293,8 @@ const DEMO_DATA = {
     },
     models: {
       scout: { primary: 'qwen/qwen4-35b-a3b', local_only: false },
-      coder: { primary: 'deepseek/deepseek-v4.1-flash-1017', local_only: false },
-      writer: { primary: 'deepseek/deepseek-v4.1-flash-1017', local_only: false },
+      coder: { primary: 'deepseek/deepseek-v4.1-flash-1214', local_only: false },
+      writer: { primary: 'deepseek/deepseek-v4.1-flash-1214', local_only: false },
       'local-scout': { primary: 'ollama/qwen3:8b', local_only: false },
       private: { primary: 'ollama/qwen2.5-coder:14b', local_only: true },
     }
@@ -318,7 +318,7 @@ const DEMO_DATA = {
   jobs: [
     {
       job_id: 'a91f3c04e21b', project_id: 'web-api', file_path: 'tests/test_auth.py',
-      status: 'staged', model: 'deepseek/deepseek-v4.1-flash-1017', cost_usd: 0.0024,
+      status: 'staged', model: 'deepseek/deepseek-v4.1-flash-1214', cost_usd: 0.0024,
       diff_text: '--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n@@ -1,4 +1,9 @@\n+import pytest\n from app.auth import verify_token\n \n def test_valid_bearer():\n-    pass\n+    assert verify_token("Bearer valid-token") is True\n+\n+def test_rejects_expired():\n+    with pytest.raises(PermissionError):\n+        verify_token("Bearer expired")'
     },
     {
