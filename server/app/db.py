@@ -92,6 +92,23 @@ class WorkerDB:
                     updated_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_staged_project ON staged_jobs(project_id);
+                CREATE TABLE IF NOT EXISTS forge_runs (
+                    run_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    tier TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    step_count INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0.0,
+                    tokens INTEGER NOT NULL DEFAULT 0,
+                    soft_budget_usd REAL NOT NULL DEFAULT 0.25,
+                    current_phase TEXT NOT NULL DEFAULT '',
+                    last_action TEXT NOT NULL DEFAULT '',
+                    block_reason TEXT NOT NULL DEFAULT '',
+                    summary TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_forge_runs_project ON forge_runs(project_id, updated_at);
                 """
             )
             # Safe migrations for existing databases
@@ -447,3 +464,87 @@ class WorkerDB:
                 "UPDATE staged_jobs SET status = ?, updated_at = ? WHERE job_id = ?",
                 (status, utc_now_iso(), job_id),
             )
+
+    def upsert_forge_run(
+        self,
+        *,
+        run_id: str,
+        project_id: str,
+        tier: str,
+        status: str,
+        step_count: int = 0,
+        cost_usd: float = 0.0,
+        tokens: int = 0,
+        soft_budget_usd: float = 0.25,
+        current_phase: str = "",
+        last_action: str = "",
+        block_reason: str = "",
+        summary: str = "",
+    ) -> None:
+        now = utc_now_iso()
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO forge_runs (
+                    run_id, project_id, tier, status, step_count, cost_usd, tokens,
+                    soft_budget_usd, current_phase, last_action, block_reason, summary,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    status = excluded.status,
+                    step_count = excluded.step_count,
+                    cost_usd = excluded.cost_usd,
+                    tokens = excluded.tokens,
+                    soft_budget_usd = excluded.soft_budget_usd,
+                    current_phase = excluded.current_phase,
+                    last_action = excluded.last_action,
+                    block_reason = excluded.block_reason,
+                    summary = excluded.summary,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    run_id,
+                    project_id,
+                    tier,
+                    status,
+                    int(step_count),
+                    float(cost_usd),
+                    int(tokens),
+                    float(soft_budget_usd),
+                    current_phase[:500],
+                    last_action[:1000],
+                    block_reason[:1000],
+                    summary[:4000],
+                    now,
+                    now,
+                ),
+            )
+
+    def list_forge_runs(self, limit: int = 20, project_id: str | None = None) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            if project_id:
+                rows = conn.execute(
+                    """
+                    SELECT run_id, project_id, tier, status, step_count, cost_usd, tokens,
+                           soft_budget_usd, current_phase, last_action, block_reason, summary,
+                           created_at, updated_at
+                    FROM forge_runs
+                    WHERE project_id = ?
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (project_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT run_id, project_id, tier, status, step_count, cost_usd, tokens,
+                           soft_budget_usd, current_phase, last_action, block_reason, summary,
+                           created_at, updated_at
+                    FROM forge_runs
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
+            return [dict(r) for r in rows]

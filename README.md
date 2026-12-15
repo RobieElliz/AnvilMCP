@@ -179,6 +179,10 @@ AnvilMCP ships with a progressive-disclosure **Partner Skill** that teaches your
 | `worker_configure` | Inspect or safely update tiers, local/cloud providers, or starter presets (`get \| set_tier \| delete_tier \| set_provider \| apply_preset`) |
 | `worker_list_capabilities` | List installed local skills and configured downstream MCP servers available to `worker_run_agent` |
 | `worker_run_agent` | Run a gated, multi-step tool-using subagent with opt-in FS, diff-first staging, allowlisted shell, SSRF-safe web research, installed skills, and downstream MCPs |
+| `worker_forge_start` | Launch **Anvil Forge** (unlocked-step, 1M-context autonomous background subagent with stall watchdog & soft budget checkpoint) |
+| `worker_forge_status` | Poll live or persisted Anvil Forge run status, step count, spend, recent trace, and any `needs_guidance` blocker |
+| `worker_forge_steer` | Unblock or redirect an Anvil Forge run (especially from `needs_guidance`), optionally raising `soft_budget_usd` |
+| `worker_forge_stop` | Gracefully stop an active Anvil Forge run and persist its final state |
 
 ### Gated Agentic Toolkit (`worker_run_agent`)
 When you want AnvilMCP to act autonomously (e.g., **explore a repo → research docs online → call a downstream MCP like `jlcpcb` → stage edits → run unit tests**), `worker_run_agent` exposes 6 opt-in powers, all gated by your primary agent and returned with a full step-by-step `trace`:
@@ -188,6 +192,13 @@ When you want AnvilMCP to act autonomously (e.g., **explore a repo → research 
 - **Web Research (`enable_web=False`):** `web_search` + `web_fetch` with SSRF protection (blocks `localhost`, RFC1918, Tailscale CGNAT `100.64.0.0/10`, metadata IPs).
 - **Installed Skills (`skills=[...]`):** Loads `SKILL.md` directly into the worker at zero frontier context cost.
 - **Downstream MCPs (`mcp_servers=[...]`, `allowed_tools=[...]`):** Connects on-demand to other servers in `mcp_config.json` (self-recursion hard-blocked).
+
+### Anvil Forge — Extreme Token-Saver Autonomous Mode
+When your primary agent proposes **Anvil Forge** (or you say **"Use Anvil Forge"**), your frontier model only scans & writes a crisp `plan_context`, then hands off execution to `worker_forge_start` in the background:
+- **Unlocked Steps & Context Compaction:** No fixed step ceiling; automatically summarizes older middle turns when context approaches `180 KB` so long jobs stay lean and cheap.
+- **Built-in Stall Watchdog (`StallDetector`):** Automatically pauses in `needs_guidance` (instead of burning tokens) on repeated identical tool calls, consecutive errors, empty responses, or zero-progress streaks.
+- **Soft Budget Checkpoint:** Defaults to `soft_budget_usd = 0.25` (`0` = unlimited) and pauses for `worker_forge_steer` if reached.
+- **Live Heartbeats:** Persists run progress to SQLite (`GET /api/v1/runs`, `POST /api/v1/runs/{run_id}`) while your primary agent polls `worker_forge_status` and verifies `.worker_staging/` diffs at the end.
 
 ---
 

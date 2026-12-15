@@ -463,6 +463,77 @@ class TestAgenticToolkitSecurity(unittest.TestCase):
             self.assertEqual(len(errs), 2)
             self.assertTrue(all("self-recursion" in e for e in errs))
 
+    def test_forge_stall_detector(self) -> None:
+        from anvil_mcp.forge_runner import StallDetector
+
+        detector = StallDetector(repeat_threshold=3, max_consecutive_errors=3)
+        tc = [{"function": {"name": "fs_read", "arguments": '{"path": "a.py"}'}}]
+        tr_ok = [{"step": 1, "tool": "fs_read", "ok": True}]
+        self.assertIsNone(detector.record_step(tc, tr_ok))
+        self.assertIsNone(detector.record_step(tc, tr_ok))
+        reason = detector.record_step(tc, tr_ok)
+        self.assertIsNotNone(reason)
+        self.assertIn("Loop detected", reason)
+
+        detector.reset()
+        tr_err = [{"step": 1, "tool": "shell_exec", "ok": False}]
+        self.assertIsNone(detector.record_step([{"function": {"name": "shell_exec", "arguments": '{"command": "x"}'}}], tr_err))
+        self.assertIsNone(detector.record_step([{"function": {"name": "shell_exec", "arguments": '{"command": "y"}'}}], tr_err))
+        err_reason = detector.record_step([{"function": {"name": "shell_exec", "arguments": '{"command": "z"}'}}], tr_err)
+        self.assertIsNotNone(err_reason)
+        self.assertIn("consecutive steps", err_reason)
+
+    def test_forge_context_compaction(self) -> None:
+        from anvil_mcp.forge_runner import compact_messages
+
+        messages = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "original task"},
+        ]
+        for i in range(12):
+            messages.append({"role": "assistant", "content": f"thinking {i} " + ("x" * 200)})
+            messages.append({"role": "user", "content": f"obs {i} " + ("y" * 200)})
+
+        compacted = compact_messages(messages, max_chars=1500, keep_recent=4)
+        self.assertEqual(compacted[0]["content"], "sys")
+        self.assertEqual(compacted[1]["content"], "original task")
+        self.assertIn("COMPACTED HISTORY", compacted[2]["content"])
+        self.assertLess(len(compacted), len(messages))
+
+    def test_forge_runs_db_upsert_and_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = WorkerDB(Path(tmp) / "worker.db")
+            db.upsert_forge_run(
+                run_id="forge_abc123",
+                project_id="proj-alpha",
+                tier="forge",
+                status="running",
+                step_count=4,
+                cost_usd=0.0123,
+                tokens=4200,
+                soft_budget_usd=0.25,
+                current_phase="executing",
+                last_action="step 4: fs_read",
+            )
+            db.upsert_forge_run(
+                run_id="forge_abc123",
+                project_id="proj-alpha",
+                tier="forge",
+                status="completed",
+                step_count=9,
+                cost_usd=0.025,
+                tokens=9800,
+                soft_budget_usd=0.25,
+                current_phase="completed",
+                last_action="completed in 9 steps",
+                summary="All done",
+            )
+            runs = db.list_forge_runs(project_id="proj-alpha")
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(runs[0]["status"], "completed")
+            self.assertEqual(runs[0]["step_count"], 9)
+            self.assertEqual(runs[0]["summary"], "All done")
+
 
 if __name__ == "__main__":
     unittest.main()

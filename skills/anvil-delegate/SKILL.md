@@ -14,12 +14,13 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 ---
 
 ## 1. Mandatory Ask-First Approval Gate
-- **NEVER auto-invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, `worker_ask`, `worker_run_agent`, or mutating `worker_configure` actions (`set_tier`, `delete_tier`, `set_provider`, `apply_preset`) without user confirmation.
+- **NEVER auto-invoke** `worker_scan`, `worker_compare_projects`, `worker_draft`, `worker_batch_draft`, `worker_ask`, `worker_run_agent`, `worker_forge_start`, `worker_forge_steer`, `worker_forge_stop`, or mutating `worker_configure` actions (`set_tier`, `delete_tier`, `set_provider`, `apply_preset`) without user confirmation.
+- **Proactive `Anvil Forge` Suggestion:** When you encounter a large multi-file feature, deep refactor, or long autonomous research/build job (>5 files or multi-step test-and-fix loops), proactively suggest **Anvil Forge** (`worker_forge_start`) to save frontier tokens, stating the proposed `project_id`, `plan_context`, enabled powers, and `soft_budget_usd` checkpoint (default `$0.25`).
 - Whenever offloading to AnvilMCP (or tuning a tier/provider via `worker_configure`) would help, **ask first in 1–2 concise sentences** stating:
-  - **Scope & `project_id`:** What files/folders/targets will be read or drafted (or which powers—`enable_web`, `enable_staging`, `enable_shell`, `skills`, `mcp_servers`—will be enabled on `worker_run_agent`).
-  - **Tier & Goal:** `scout` (scan/research/compare), `coder` (code/tests/refactors), or `writer` (docs).
-- Proceed immediately if the user confirms or already asked to use AnvilMCP.
-- Read-only `worker_status`, `worker_spend`, `worker_list_capabilities`, and `worker_configure(action="get")` may be called directly when checking health, spend, capabilities, or active config.
+  - **Scope & `project_id`:** What files/folders/targets will be read or drafted (or which powers—`enable_web`, `enable_staging`, `enable_shell`, `skills`, `mcp_servers`—will be enabled on `worker_run_agent` / `worker_forge_start`).
+  - **Tier & Goal:** `scout` (scan/research/compare), `coder` (code/tests/refactors), `writer` (docs), or `forge` (unlocked-step autonomous Forge run).
+- Proceed immediately if the user confirms or already asked to use AnvilMCP (or says **"Use Anvil Forge"**).
+- Read-only `worker_status`, `worker_spend`, `worker_list_capabilities`, `worker_forge_status`, and `worker_configure(action="get")` may be called directly when checking health, spend, capabilities, Forge progress, or active config.
 
 ---
 
@@ -30,6 +31,7 @@ Offload bulk reading, cross-project comparison, and boilerplate/test/doc draftin
 | Reading >3 unfamiliar files, repo mapping, log/config audits | **Delegate → `scout`** (or `local-scout` / `private`) | Keeps raw file contents out of primary context; SHA-256 cached (`$0.00` repeats). Use `private` (`local_only: true`) for strict offline privacy. |
 | Multi-repo or inter-project contract/drift comparison | **Delegate → `worker_compare_projects`** | Isolates per-project scopes while comparing interfaces cleanly. |
 | Web research, doc lookup, or calling installed skills/downstream MCPs | **Delegate → `worker_run_agent`** | Offloads multi-step search/fetch (`enable_web=True`) and MCP tool loops (`mcp_servers=[...]`, `skills=[...]`) at `<0.1¢`/run with full audit trace. |
+| Large multi-file features, deep refactors, or long autonomous research/build loops | **Delegate → `Anvil Forge`** (`worker_forge_start`) | Extreme token-saver mode: primary agent scans & writes a tight `plan_context`, then Forge runs unlocked steps (1M-context + compaction + stall watchdog + `$0.25` soft budget checkpoint) while primary agent monitors via `worker_forge_status` / `worker_forge_steer`. |
 | New modules/scripts >40 lines, unit tests, repetitive refactors | **Delegate → `coder`** (`worker_draft` / `worker_batch_draft`) | Saves frontier output tokens; produces diff-first staged files + syntax check. |
 | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, docstrings | **Delegate → `writer`** | High-volume prose/markdown drafted cheaply for fast diff review. |
 | Surgical <15-line edits, auth/crypto/security logic, subtle race/concurrency bugs | **Do Directly** | Frontier reasoning is faster and safer than round-tripping a small edit. |

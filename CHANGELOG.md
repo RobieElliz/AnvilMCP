@@ -2,6 +2,14 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [0.7.0] - 2026-12-15
+### Added
+- **Anvil Forge (`worker_forge_start`, `worker_forge_status`, `worker_forge_steer`, `worker_forge_stop`):**
+  - **Unlocked-Step Autonomous Background Runner (`client/anvil_mcp/forge_runner.py`):** Runs long-horizon tasks in a background `asyncio.Task` with zero artificial step limits, `180 KB` automatic context compaction, and diff-first staging.
+  - **Stall Watchdog & Soft Budget Checkpoint (`StallDetector`, `soft_budget_usd=0.25`):** Detects repeated tool loops, consecutive tool failures, empty responses, and no-progress streaks—pausing cleanly in `needs_guidance` until steered via `worker_forge_steer` or stopped via `worker_forge_stop`.
+  - **Server `forge` Tier & Run Heartbeats (`forge_runs` table, `POST /api/v1/runs/{run_id}`, `GET /api/v1/runs`):** Tracks live and historical Forge runs in SQLite and adds the `forge` tier to `models.example.yaml` and `CONFIG_PRESETS`.
+  - **Proactive Forge Delegation (`SKILL.md`, `anvil-delegation.md`):** Primary agents can now proactively suggest **Anvil Forge** for large multi-file features, deep refactors, or long autonomous research/build jobs under the Ask-First Approval Gate.
+
 ## [0.6.1] - 2026-12-14
 ### Fixed & Polished
 - **Safer Default Compose Mount (`server/docker-compose.yml`):** Commented out `${HOME}/.ssh:/root/.ssh:ro` by default so public users don't bind-mount live SSH keys unless using remote SSH targets.

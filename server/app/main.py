@@ -78,7 +78,7 @@ cfg = RuntimeConfig(CONFIG_DIR)
 db = WorkerDB(DATA_DIR / "worker.db")
 staging = StagingStore(DATA_DIR / "staging")
 
-app = FastAPI(title="anvil-mcp", version="0.6.1")
+app = FastAPI(title="anvil-mcp", version="0.7.0")
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +354,14 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "reasoning": {"effort": "low", "exclude": True},
                 "description": "Documentation, markdown guides, changelogs, and structured summaries.",
             },
+            "forge": {
+                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "fallback": ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.15,
+                "max_tokens": 32768,
+                "reasoning": {"effort": "low", "exclude": True},
+                "description": "Long-horizon autonomous Forge subagent mode (1M-context capable, unlocked steps, watchdog-monitored).",
+            },
         },
     },
     "local_ollama": {
@@ -428,6 +436,14 @@ CONFIG_PRESETS: dict[str, dict[str, Any]] = {
                 "temperature": 0.1,
                 "max_tokens": 8192,
                 "description": "Strict offline privacy lock (local_only: true).",
+            },
+            "forge": {
+                "primary": "deepseek/deepseek-v4.1-flash-1017",
+                "fallback": ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4.1-flash"],
+                "temperature": 0.15,
+                "max_tokens": 32768,
+                "reasoning": {"effort": "low", "exclude": True},
+                "description": "Long-horizon autonomous Forge subagent mode (1M-context capable, unlocked steps, watchdog-monitored).",
             },
         },
     },
@@ -1192,3 +1208,48 @@ async def agent_step(req: AgentStepRequest) -> dict[str, Any]:
         "reasoning_tokens": result.reasoning_tokens,
         "cost_usd": result.cost_usd,
     }
+
+
+class ForgeRunHeartbeat(BaseModel):
+    project_id: str = "default"
+    tier: str = "forge"
+    status: str = "running"
+    step_count: int = 0
+    cost_usd: float = 0.0
+    tokens: int = 0
+    soft_budget_usd: float = 0.25
+    current_phase: str = ""
+    last_action: str = ""
+    block_reason: str = ""
+    summary: str = ""
+
+
+@app.post("/api/v1/runs/{run_id}", dependencies=[Depends(verify_bearer_token)])
+async def upsert_forge_run_heartbeat(run_id: str, req: ForgeRunHeartbeat) -> dict[str, Any]:
+    rid = _validate_config_slug(run_id, "run_id")
+    pid = sanitize_project_id(req.project_id)
+    db.upsert_forge_run(
+        run_id=rid,
+        project_id=pid,
+        tier=req.tier,
+        status=req.status,
+        step_count=req.step_count,
+        cost_usd=req.cost_usd,
+        tokens=req.tokens,
+        soft_budget_usd=req.soft_budget_usd,
+        current_phase=req.current_phase,
+        last_action=req.last_action,
+        block_reason=req.block_reason,
+        summary=req.summary,
+    )
+    return {"status": "ok", "run_id": rid, "project_id": pid}
+
+
+@app.get("/api/v1/runs", dependencies=[Depends(verify_bearer_token)])
+async def list_forge_runs_endpoint(
+    limit: int = Query(default=20, ge=1, le=100),
+    project_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    pid = sanitize_project_id(project_id) if project_id else None
+    runs = db.list_forge_runs(limit=limit, project_id=pid)
+    return {"status": "ok", "runs": runs}

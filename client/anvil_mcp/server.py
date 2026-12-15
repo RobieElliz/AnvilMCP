@@ -20,10 +20,11 @@ except ImportError:
     from mcp.server.fastmcp import FastMCP
 
 try:
-    from . import agent_tools, downstream
+    from . import agent_tools, downstream, forge_runner
 except ImportError:
     import agent_tools  # type: ignore[no-redef]
     import downstream  # type: ignore[no-redef]
+    import forge_runner  # type: ignore[no-redef]
 
 mcp = FastMCP("anvil-mcp")
 
@@ -968,6 +969,80 @@ async def worker_run_agent(
     if conn_errors:
         out_payload["downstream_errors"] = conn_errors
     return json.dumps(out_payload, indent=2)
+
+
+forge_mgr = forge_runner.ForgeManager(_request)
+
+
+@mcp.tool()
+async def worker_forge_start(
+    task: str,
+    project_root: str,
+    project_id: str = "default",
+    plan_context: str = "",
+    tier: str = "forge",
+    soft_budget_usd: float = 0.25,
+    enable_fs: bool = True,
+    enable_staging: bool = True,
+    enable_shell: bool = False,
+    enable_web: bool = False,
+    allowed_commands: list[str] | None = None,
+    mcp_servers: list[str] | None = None,
+    allowed_mcp_tools: list[str] | None = None,
+    skills: list[str] | None = None,
+) -> str:
+    """Launch Anvil Forge: an unlocked-step, 1M-context autonomous background subagent with stall detection and soft budget checkpoints."""
+    pid = _sanitize_project_id(project_id, project_root or None)
+    data = await forge_mgr.start_run(
+        project_id=pid,
+        project_root=project_root,
+        task=task,
+        plan_context=plan_context,
+        tier=tier,
+        soft_budget_usd=soft_budget_usd,
+        enable_fs=enable_fs,
+        enable_staging=enable_staging,
+        enable_shell=enable_shell,
+        enable_web=enable_web,
+        allowed_commands=allowed_commands,
+        mcp_servers=mcp_servers,
+        allowed_mcp_tools=allowed_mcp_tools,
+        skills=skills,
+    )
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def worker_forge_status(
+    run_id: str = "",
+    project_id: str = "",
+) -> str:
+    """Inspect live or persisted status, step count, cost, recent trace, and block_reason of Anvil Forge runs."""
+    pid = _sanitize_project_id(project_id) if project_id.strip() else ""
+    data = await forge_mgr.get_status(run_id=run_id, project_id=pid)
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def worker_forge_steer(
+    run_id: str,
+    instruction: str,
+    increase_budget_usd: float | None = None,
+) -> str:
+    """Unblock or redirect an Anvil Forge run (especially when status is 'needs_guidance'), optionally raising soft_budget_usd."""
+    data = await forge_mgr.steer_run(
+        run_id=run_id,
+        instruction=instruction,
+        increase_budget_usd=increase_budget_usd,
+    )
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def worker_forge_stop(run_id: str) -> str:
+    """Gracefully stop an active Anvil Forge background run and record its final status."""
+    data = await forge_mgr.stop_run(run_id=run_id)
+    return json.dumps(data, indent=2)
 
 
 def main() -> None:

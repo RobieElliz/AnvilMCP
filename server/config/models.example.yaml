@@ -76,3 +76,15 @@ tiers:
     temperature: 0.1
     max_tokens: 8192
     description: "Strict offline privacy lock (local_only: true) — never sends data to the cloud."
+
+  forge:
+    primary: "deepseek/deepseek-v4.1-flash-1017"
+    fallback:
+      - "qwen/qwen4-35b-a3b"
+      - "deepseek/deepseek-v4.1-flash"
+    temperature: 0.15
+    max_tokens: 32768
+    reasoning:
+      effort: "low"
+      exclude: true
+    description: "Long-horizon autonomous Forge subagent mode (1M-context capable, unlocked steps, watchdog-monitored)."
