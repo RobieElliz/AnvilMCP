@@ -85,6 +85,6 @@ tiers:
     temperature: 0.15
     max_tokens: 32768
     reasoning:
-      effort: "low"
+      effort: "high"
       exclude: true
     description: "Long-horizon autonomous Forge subagent mode (1M-context capable, unlocked steps, watchdog-monitored)."
