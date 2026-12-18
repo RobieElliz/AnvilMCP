@@ -2,6 +2,12 @@
 
 All notable changes to **AnvilMCP** will be documented in this file.
 
+## [Unreleased]
+### Added & Changed
+- **MCP Tool Safety Annotations (`client/anvil_mcp/server.py`):** All 17 MCP tools now declare explicit boolean `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) matching each handler's behavior, and the minimum `mcp` SDK version is raised to `>=1.9.4` (which supports annotations).
+- **Tool Annotation Test Coverage (`tests/test_core.py`):** Added a regression test that references every MCP tool by name and verifies all four annotations are present as booleans with the expected values.
+- **Live M8ven Badge (`README.md`):** Switched to the canonical live badge URL after connecting the repository through the M8ven GitHub App.
+
 ## [0.7.1] - 2026-12-16
 ### Added & Fixed
 - **Opt-In `trust_level="dev"` Mode (`worker_forge_start`, `agent_tools.py`):**

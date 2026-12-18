@@ -615,5 +615,53 @@ class TestAgenticToolkitSecurity(unittest.TestCase):
         self.assertIn("watchdog_touch", compacted[2]["content"])
 
 
+class TestMcpToolAnnotations(unittest.TestCase):
+    def test_all_mcp_tools_declare_boolean_hints(self) -> None:
+        import asyncio
+        from anvil_mcp import server
+
+        expected = {
+            "worker_status": (True, False, True, True),
+            "worker_spend": (True, False, True, True),
+            "worker_scan": (False, False, False, True),
+            "worker_compare_projects": (False, False, False, True),
+            "worker_draft": (False, False, False, True),
+            "worker_batch_draft": (False, False, False, True),
+            "worker_revise": (False, False, False, True),
+            "worker_apply_staged": (False, True, False, True),
+            "worker_ask": (False, False, False, True),
+            "worker_configure": (False, True, False, True),
+            "worker_list_capabilities": (True, False, True, False),
+            "worker_run_agent": (False, True, False, True),
+            "worker_forge_start": (False, True, False, True),
+            "worker_forge_wait": (True, False, True, True),
+            "worker_forge_status": (True, False, True, True),
+            "worker_forge_steer": (False, False, False, True),
+            "worker_forge_stop": (False, True, True, True),
+        }
+
+        tools = asyncio.run(server.mcp.list_tools())
+        by_name = {tool.name: tool for tool in tools}
+        self.assertEqual(set(by_name), set(expected))
+
+        for name, hints in expected.items():
+            with self.subTest(tool=name):
+                annotations = by_name[name].annotations
+                self.assertIsNotNone(annotations, f"{name} is missing annotations")
+                # Dump by alias so this works with both the v1 camelCase attributes
+                # and the v2 snake_case Python fields (wire format always uses the hints).
+                data = annotations.model_dump(by_alias=True)
+                for key in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+                    self.assertIn(key, data, f"{name} is missing {key}")
+                    self.assertIsInstance(data[key], bool, f"{name}.{key} must be a boolean")
+                actual = (
+                    data["readOnlyHint"],
+                    data["destructiveHint"],
+                    data["idempotentHint"],
+                    data["openWorldHint"],
+                )
+                self.assertEqual(actual, hints)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import yaml
+from mcp.types import ToolAnnotations
 try:
     from mcp.server.mcpserver import MCPServer as FastMCP
 except ImportError:
@@ -361,7 +362,14 @@ def _find_stage_dir(job_id: str, project_root: str | None = None) -> Path:
 # MCP Tools
 # ---------------------------------------------------------------------------
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
 async def worker_status() -> str:
     """Check PVE OpenRouter worker health, active route (LAN/Tailscale), models, targets, and today's spend."""
     route, data = await _request("GET", "/api/v1/status", timeout=15.0)
@@ -369,7 +377,14 @@ async def worker_status() -> str:
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
 async def worker_spend(days: int = 30, project_id: str = "") -> str:
     """Get OpenRouter prepaid credits/key usage AND local per-project, per-tier, per-model spend + cache savings."""
     params: dict[str, Any] = {"days": days}
@@ -380,7 +395,14 @@ async def worker_spend(days: int = 30, project_id: str = "") -> str:
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_scan(
     questions: str,
     project_root: str = "",
@@ -430,7 +452,14 @@ async def worker_scan(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_compare_projects(
     questions: str,
     projects: list[dict[str, Any]],
@@ -480,7 +509,14 @@ async def worker_compare_projects(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_draft(
     file_path: str,
     spec: str,
@@ -545,7 +581,14 @@ async def worker_draft(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_batch_draft(
     items: list[dict[str, Any]],
     default_project_root: str = "",
@@ -620,7 +663,14 @@ async def worker_batch_draft(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_revise(
     job_id: str,
     feedback: str,
@@ -655,7 +705,14 @@ async def worker_revise(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_apply_staged(
     job_id: str,
     project_root: str = "",
@@ -714,7 +771,14 @@ async def worker_apply_staged(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_ask(
     prompt: str,
     project_id: str = "default",
@@ -748,7 +812,14 @@ async def worker_ask(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_configure(
     action: str = "get",
     name: str = "",
@@ -781,7 +852,14 @@ async def worker_configure(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
 async def worker_list_capabilities(project_root: str = "") -> str:
     """List installed local skills and configured downstream MCP servers available to worker_run_agent."""
     return json.dumps(
@@ -799,7 +877,14 @@ async def worker_list_capabilities(project_root: str = "") -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_run_agent(
     task: str,
     project_id: str = "default",
@@ -984,7 +1069,14 @@ async def worker_run_agent(
 forge_mgr = forge_runner.ForgeManager(_request)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_forge_start(
     task: str,
     project_root: str,
@@ -1026,7 +1118,14 @@ async def worker_forge_start(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
 async def worker_forge_wait(
     run_id: str,
     timeout_seconds: int = 180,
@@ -1036,7 +1135,14 @@ async def worker_forge_wait(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
 async def worker_forge_status(
     run_id: str = "",
     project_id: str = "",
@@ -1047,7 +1153,14 @@ async def worker_forge_status(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=True,
+    )
+)
 async def worker_forge_steer(
     run_id: str,
     instruction: str,
@@ -1062,7 +1175,14 @@ async def worker_forge_steer(
     return json.dumps(data, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=True,
+        openWorldHint=True,
+    )
+)
 async def worker_forge_stop(run_id: str) -> str:
     """Gracefully stop an active Anvil Forge background run and record its final status."""
     data = await forge_mgr.stop_run(run_id=run_id)

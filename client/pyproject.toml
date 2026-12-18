@@ -9,7 +9,7 @@ description = "Portable Stdio MCP bridge for AnvilMCP (self-hostable OpenRouter 
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
-  "mcp>=1.2.0",
+  "mcp>=1.9.4",
   "httpx>=0.27.0",
   "pyyaml>=6.0.1",
 ]
