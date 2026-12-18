@@ -7,6 +7,8 @@
   </p>
 </div>
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/robieelliz-anvilmcp-33shhk?v=796efd6d771fe1e6f6b293b303a68cf6)](https://m8ven.ai/mcp/robieelliz-anvilmcp-33shhk?s=readme)
+
 <p><strong>Stop burning frontier AI credits on repo scans and boilerplate.</strong><br/>
 AnvilMCP is a self-hostable <strong>OpenRouter &amp; Local AI subagent MCP server</strong> that lets your primary coding agent (Antigravity, Claude Code, Cursor, Windsurf) offload bulk file reading, cross-repo comparisons, and boilerplate/test/doc drafting—with <strong>diff-first staging</strong>, <strong>SHA-256 scan caching</strong>, <strong>live config tuning</strong>, and <strong>spend tracking</strong>.</p>
 
